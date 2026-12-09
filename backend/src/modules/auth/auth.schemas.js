@@ -94,6 +94,7 @@ const verifyOtpSchema = z.object({
   email: z.string().optional(),
   otp: z.string().min(4).max(8),
   purpose: z.string().optional(),
+  consume: z.boolean().optional(),
 });
 
 const resetPasswordSchema = z.object({

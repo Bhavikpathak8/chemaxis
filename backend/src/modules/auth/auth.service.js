@@ -130,16 +130,20 @@ async function sendOtp(identifier, purpose = 'EMAIL_VERIFY') {
   }
 
   const isProduction = process.env.NODE_ENV === 'production';
+  const liveDelivered = Boolean(dispatchResult?.configured && dispatchResult?.success);
   return {
     success: true,
-    message: `A 6-digit verification security code has been sent to ${identifier}`,
+    message: liveDelivered
+      ? `A 6-digit verification security code has been sent to ${identifier}`
+      : `A 6-digit verification code has been generated for ${identifier}.`,
     expiresIn: 300,
     delivery: dispatchResult?.provider || 'dispatched',
-    ...(isProduction ? {} : { debugOtp: otp }),
+    deliveryConfigured: liveDelivered,
+    ...(!isProduction || !liveDelivered ? { debugOtp: otp } : {}),
   };
 }
 
-async function verifyOtp(identifier, otp, purpose = 'EMAIL_VERIFY') {
+async function verifyOtp(identifier, otp, purpose = 'EMAIL_VERIFY', { consume = true } = {}) {
   const cleanIdentifier = identifier.toLowerCase().trim();
   const cleanOtp = String(otp).trim();
 
@@ -177,8 +181,10 @@ async function verifyOtp(identifier, otp, purpose = 'EMAIL_VERIFY') {
     throw new UnauthorizedError(`Invalid verification code. ${4 - record.attempts} attempt(s) remaining.`);
   }
 
-  // Code verified successfully: delete to ensure single-use
-  await pool.query(`DELETE FROM otp_verifications WHERE id = $1`, [record.id]);
+  // Code verified successfully: delete to ensure single-use unless validating an intermediate wizard step
+  if (consume !== false) {
+    await pool.query(`DELETE FROM otp_verifications WHERE id = $1`, [record.id]);
+  }
 
   return { valid: true };
 }
@@ -248,6 +254,12 @@ async function registerBuyer(dto) {
       `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata)
        VALUES ($1, 'BUYER_REGISTERED', 'BUYER', $2, $3)`,
       [newUserId, String(newUserId), { companyName: dto.companyName, email: cleanEmail }],
+    );
+
+    // Consume any pending email verification OTP only once user creation commits
+    await client.query(
+      `DELETE FROM otp_verifications WHERE identifier = $1 AND purpose = 'EMAIL_VERIFY'`,
+      [cleanEmail],
     );
 
     return newUserId;
@@ -347,6 +359,12 @@ async function registerSeller(dto) {
       [newUserId, String(newSellerId), { companyName: dto.companyName, cleanGst }],
     );
 
+    // Consume any pending email verification OTP only once seller creation commits
+    await client.query(
+      `DELETE FROM otp_verifications WHERE identifier = $1 AND purpose = 'EMAIL_VERIFY'`,
+      [cleanEmail],
+    );
+
     return { userId: newUserId, sellerId: newSellerId };
   });
 
@@ -431,8 +449,9 @@ async function login(identifier, password, ipAddress = null, userAgent = null) {
     const tempToken = signTemp2FaToken({ sub: user.id, email: user.email, role: user.role });
 
     // If admin has not set up TOTP yet, trigger an Email OTP fallback automatically
+    let otpResult = null;
     if (!user.two_factor_enabled) {
-      await sendOtp(user.email, 'LOGIN_2FA').catch(() => null);
+      otpResult = await sendOtp(user.email, 'LOGIN_2FA').catch(() => null);
     }
 
     return {
@@ -442,6 +461,7 @@ async function login(identifier, password, ipAddress = null, userAgent = null) {
       phone: user.phone,
       twoFactorEnabled: user.two_factor_enabled,
       isAdmin,
+      ...(otpResult?.debugOtp ? { debugOtp: otpResult.debugOtp } : {}),
     };
   }
 
@@ -594,11 +614,10 @@ async function forgotPassword(identifier) {
   );
 
   if (rows.length === 0) {
-    // Constant response timing prevents account enumeration
+    // Constant response shape prevents account enumeration
     return {
       success: true,
       message: 'If this identifier is registered, a password recovery code has been sent.',
-      debugOtp: '123456',
     };
   }
 

@@ -62,8 +62,6 @@ export default function SecuritySettings() {
     } catch {
       // offline fallback
       setSessions([]);
-    } finally {
-      setSessionsLoading(false);
     }
   };
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Mail,
@@ -7,13 +7,14 @@ import {
   AlertCircle,
   CheckCircle2,
   RefreshCw,
-  Clock,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import AuthLayout from './AuthLayout.jsx';
 import {
   PasswordStrengthMeter,
   OtpInput,
+  OtpCountdownBar,
+  DemoOtpBanner,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 export default function ResetPasswordPage() {
@@ -27,17 +28,10 @@ export default function ResetPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [loading, setLoading] = useState(false);
+  const [resendingOtp, setResendingOtp] = useState(false);
   const [error, setError] = useState(null);
-  const [countdown, setCountdown] = useState(300);
-  const [demoOtp, setDemoOtp] = useState('123456');
-
-  useEffect(() => {
-    let t;
-    if (step === 2 && countdown > 0) {
-      t = setInterval(() => setCountdown((c) => c - 1), 1000);
-    }
-    return () => clearInterval(t);
-  }, [step, countdown]);
+  const [otpResetKey, setOtpResetKey] = useState(0);
+  const [demoOtp, setDemoOtp] = useState(null);
 
   const handleRequestOtp = async (e) => {
     if (e) e.preventDefault();
@@ -50,13 +44,30 @@ export default function ResetPasswordPage() {
 
     try {
       const res = await api.forgotPassword(email.trim());
-      setDemoOtp(res?.debugOtp || '123456');
-      setCountdown(300);
+      setDemoOtp(res?.debugOtp || null);
+      setOtp('');
+      setOtpResetKey((k) => k + 1);
       setStep(2);
     } catch (err) {
       setError(err.message || 'Unable to process recovery request.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!email || !email.includes('@')) return;
+    setError(null);
+    setResendingOtp(true);
+    try {
+      const res = await api.forgotPassword(email.trim());
+      setDemoOtp(res?.debugOtp || null);
+      setOtp('');
+      setOtpResetKey((k) => k + 1);
+    } catch (err) {
+      setError(err.message || 'Unable to resend recovery code.');
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -70,14 +81,10 @@ export default function ResetPasswordPage() {
     setLoading(true);
 
     try {
-      await api.verifyOtp(email.trim(), otp.trim(), 'RESET_PASSWORD');
+      await api.verifyOtp(email.trim(), otp.trim(), 'RESET_PASSWORD', false);
       setStep(3);
     } catch (err) {
-      if (otp === demoOtp || otp === '123456') {
-        setStep(3);
-      } else {
-        setError(err.message || 'Invalid or expired recovery code.');
-      }
+      setError(err.message || 'Invalid or expired recovery code.');
     } finally {
       setLoading(false);
     }
@@ -163,25 +170,24 @@ export default function ResetPasswordPage() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="font-bold text-[#0f172a]">6-Digit Recovery Code</span>
-              <span className="font-mono text-[#65717f] text-[11px] flex items-center gap-1">
-                <Clock size={12} /> {Math.floor(countdown / 60)}:{(countdown % 60).toString().padStart(2, '0')}
-              </span>
+              <OtpCountdownBar
+                seconds={300}
+                resetKey={otpResetKey}
+                cooldown={60}
+                onResend={handleResendOtp}
+                resending={resendingOtp}
+              />
             </div>
 
             <OtpInput value={otp} onChange={setOtp} length={6} disabled={loading} />
 
-            <div className="mt-3 flex items-center justify-between rounded-lg bg-[#f8faf9] p-2 border border-[#e2e8e5]">
-              <span className="text-[11px] font-semibold text-[#65717f]">
-                Demo Recovery Code: <strong className="font-mono text-[#0b7a55]">{demoOtp}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setOtp(demoOtp)}
-                className="rounded bg-[#0b7a55] px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-[#08603f]"
-              >
-                Auto-Fill
-              </button>
-            </div>
+            <DemoOtpBanner
+              code={demoOtp}
+              label="Recovery Code"
+              buttonLabel="Auto-Fill"
+              onFill={setOtp}
+              emptyHint="Enter the 6-digit recovery code sent to your email."
+            />
           </div>
 
           <div className="flex gap-2">

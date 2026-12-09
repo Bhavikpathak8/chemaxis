@@ -54,7 +54,13 @@ const sendOtp = asyncHandler(async (req, res) => {
 
 const verifyOtp = asyncHandler(async (req, res) => {
   const identifier = req.body.identifier || req.body.email;
-  const result = await authService.verifyOtp(identifier, req.body.otp, req.body.purpose || 'EMAIL_VERIFY');
+  const consume = req.body.consume !== false && req.query.consume !== 'false';
+  const result = await authService.verifyOtp(
+    identifier,
+    req.body.otp,
+    req.body.purpose || 'EMAIL_VERIFY',
+    { consume },
+  );
   res.json(result);
 });
 

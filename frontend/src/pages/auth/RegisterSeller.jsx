@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   ArrowRight,
   RefreshCw,
-  Clock,
   Check,
   X,
 } from 'lucide-react';
@@ -22,6 +21,8 @@ import AuthLayout from './AuthLayout.jsx';
 import {
   PasswordStrengthMeter,
   OtpInput,
+  OtpCountdownBar,
+  DemoOtpBanner,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 const GST_STATE_MAP = {
@@ -82,8 +83,10 @@ export default function RegisterSeller() {
 
   // Verification state
   const [otp, setOtp] = useState('');
-  const [demoOtp, setDemoOtp] = useState('123456');
-  const [countdown, setCountdown] = useState(300);
+  const [demoOtp, setDemoOtp] = useState(null);
+  const [otpSentEmail, setOtpSentEmail] = useState('');
+  const [otpResetKey, setOtpResetKey] = useState(0);
+  const [resendingOtp, setResendingOtp] = useState(false);
 
   const detectedState = useMemo(() => {
     const rawGst = (formData.gstNumber || '').trim();
@@ -145,8 +148,16 @@ export default function RegisterSeller() {
   const handleStep1Submit = (e) => {
     if (e) e.preventDefault();
     setError(null);
-    if (!formData.contactPerson.trim() || !formData.email.trim() || !formData.phone.trim()) {
-      setError('Please provide all contact details.');
+    if (formData.contactPerson.trim().length < 2) {
+      setError('Please enter contact person full name (minimum 2 characters).');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(formData.email.trim())) {
+      setError('Please provide a valid corporate email address.');
+      return;
+    }
+    if (formData.phone.trim().length < 10) {
+      setError('Please provide a valid 10-digit mobile number.');
       return;
     }
     if (formData.password.length < 8) {
@@ -164,12 +175,16 @@ export default function RegisterSeller() {
   const handleStep2Submit = (e) => {
     if (e) e.preventDefault();
     setError(null);
-    if (!formData.companyName.trim() || !formData.gstNumber.trim() || !formData.address.trim()) {
-      setError('Please provide company name, valid GSTIN, and manufacturing plant address.');
+    if (formData.companyName.trim().length < 2 || formData.address.trim().length < 3) {
+      setError('Please provide legal company name and registered plant address.');
       return;
     }
     if (formData.gstNumber.trim().length !== 15) {
       setError('GSTIN must be exactly 15 alphanumeric characters.');
+      return;
+    }
+    if (formData.city.trim().length < 2 || formData.state.trim().length < 2 || formData.pincode.trim().length < 6) {
+      setError('Please provide complete city, state, and 6-digit pincode details.');
       return;
     }
     setStep(3);
@@ -186,16 +201,40 @@ export default function RegisterSeller() {
       return;
     }
 
+    const cleanEmail = formData.email.trim().toLowerCase();
+    if (otpSentEmail === cleanEmail) {
+      setStep(4);
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
-      setDemoOtp(res?.debugOtp || '123456');
-      setCountdown(300);
+      setDemoOtp(res?.debugOtp || null);
+      setOtpSentEmail(cleanEmail);
+      setOtp('');
+      setOtpResetKey((k) => k + 1);
       setStep(4);
     } catch (err) {
       setError(err.message || 'Unable to dispatch verification code.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError(null);
+    setResendingOtp(true);
+    try {
+      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
+      setDemoOtp(res?.debugOtp || null);
+      setOtpSentEmail(formData.email.trim().toLowerCase());
+      setOtp('');
+      setOtpResetKey((k) => k + 1);
+    } catch (err) {
+      setError(err.message || 'Unable to resend verification code.');
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -210,8 +249,8 @@ export default function RegisterSeller() {
     setLoading(true);
 
     try {
-      // 1. Verify OTP
-      await api.verifyOtp(formData.email.trim(), otp.trim(), 'EMAIL_VERIFY');
+      // 1. Pre-verify OTP without consuming in case registration hits a duplicate conflict
+      await api.verifyOtp(formData.email.trim(), otp.trim(), 'EMAIL_VERIFY', false);
 
       // 2. Register Seller
       await api.registerSeller({
@@ -673,25 +712,24 @@ export default function RegisterSeller() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="font-bold text-[#0f172a]">6-Digit Security Code</span>
-              <span className="font-mono text-[#65717f] text-[11px] flex items-center gap-1">
-                <Clock size={12} /> {Math.floor(countdown / 60)}:{(countdown % 60).toString().padStart(2, '0')}
-              </span>
+              <OtpCountdownBar
+                seconds={300}
+                resetKey={otpResetKey}
+                cooldown={60}
+                onResend={handleResendOtp}
+                resending={resendingOtp}
+              />
             </div>
 
             <OtpInput value={otp} onChange={setOtp} length={6} disabled={loading} />
 
-            <div className="mt-2.5 flex items-center justify-between rounded-lg bg-[#f8faf9] p-2 border border-[#e2e8e5]">
-              <span className="text-[11px] font-semibold text-[#65717f]">
-                Demo Verification Code: <strong className="font-mono text-[#0b7a55]">{demoOtp}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setOtp(demoOtp)}
-                className="rounded bg-[#0b7a55] px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-[#08603f]"
-              >
-                Auto-Fill
-              </button>
-            </div>
+            <DemoOtpBanner
+              code={demoOtp}
+              label="Verification Code"
+              buttonLabel="Auto-Fill"
+              onFill={setOtp}
+              emptyHint="Enter the 6-digit confirmation code sent to your email."
+            />
           </div>
 
           <div className="flex gap-2 pt-2">

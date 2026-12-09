@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import {
   Eye,
@@ -17,6 +17,7 @@ import { ROLE_HOME, useAuth } from '../../lib/auth.jsx';
 import { api } from '../../lib/api.js';
 import AuthLayout from './AuthLayout.jsx';
 import {
+  DemoOtpBanner,
   ForgotPasswordModal,
   OtpInput,
 } from '../../components/auth/SecurityWidgets.jsx';
@@ -46,6 +47,12 @@ export default function Login() {
   const [backupCode, setBackupCode] = useState('');
   const [twoFactorLoading, setTwoFactorLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const t = setInterval(() => setResendCooldown((c) => (c > 0 ? c - 1 : 0)), 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
 
   // Modals
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -119,8 +126,10 @@ export default function Login() {
 
   const handleResendOtp = async () => {
     if (resendCooldown > 0 || !twoFactorData?.email) return;
+    setError(null);
     try {
-      await api.sendOtp(twoFactorData.email, 'LOGIN_2FA');
+      const res = await api.sendOtp(twoFactorData.email, 'LOGIN_2FA');
+      setTwoFactorData((prev) => (prev ? { ...prev, debugOtp: res?.debugOtp || prev.debugOtp } : prev));
       setResendCooldown(60);
       setSuccessMsg(`A new verification code has been sent to ${twoFactorData.email}`);
     } catch (err) {
@@ -192,18 +201,17 @@ export default function Login() {
                   disabled={twoFactorLoading}
                 />
 
-                <div className="mt-3 flex items-center justify-between rounded-lg bg-[#f8faf9] p-2 text-xs border border-[#e2e8e5]">
-                  <span className="text-[11px] font-semibold text-[#65717f]">
-                    Demo Sandbox Code: <strong className="font-mono text-[#0b7a55]">123456</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setTotpCode('123456')}
-                    className="rounded bg-[#0b7a55] px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-[#08603f]"
-                  >
-                    Fill Code
-                  </button>
-                </div>
+                <DemoOtpBanner
+                  code={twoFactorData.debugOtp || null}
+                  label="Verification Code"
+                  buttonLabel="Fill Code"
+                  onFill={setTotpCode}
+                  emptyHint={
+                    twoFactorData.twoFactorEnabled
+                      ? 'Enter the 6-digit code from your authenticator app, or click Send Email OTP above.'
+                      : 'Enter the 6-digit verification code sent to your email.'
+                  }
+                />
               </div>
             ) : (
               <div>
@@ -351,7 +359,7 @@ export default function Login() {
       {/* ---------------- Registration Link Splitter ---------------- */}
       <div className="mt-6 border-t border-[#edf2ef] pt-5">
         <p className="text-center text-xs text-[#65717f] mb-3">
-          New to C-Tech? Choose your account type to register:
+          New to ChemAxis? Choose your account type to register:
         </p>
         <div className="grid grid-cols-2 gap-2.5">
           <Link

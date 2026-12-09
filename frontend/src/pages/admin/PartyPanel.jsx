@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { FileText } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAction, useFetch } from '../../lib/useFetch.js';
-import { date } from '../../lib/format.js';
-import { Banner, Button, Facts, Panel, Skeleton } from '../../ui/bits.jsx';
+import { date, statusLabel } from '../../lib/format.js';
+import { Banner, Button, Facts, Panel, Skeleton, StatusMark } from '../../ui/bits.jsx';
 import { useConfirm } from '../../ui/Confirm.jsx';
 import { DocLink } from '../../ui/domain.jsx';
 

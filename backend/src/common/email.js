@@ -230,7 +230,7 @@ async function sendWelcomeEmail(email, { fullName, role, companyName }) {
           }
         </p>
         <div style="margin: 24px 0;">
-          <a href="${process.env.APP_BASE_URL || 'http://localhost:5174'}/app" style="background-color: #0b7a55; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600; display: inline-block;">
+          <a href="${process.env.APP_BASE_URL || 'http://localhost:5173'}/login" style="background-color: #0b7a55; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: 600; display: inline-block;">
             Open ChemAxis Desk
           </a>
         </div>

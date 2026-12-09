@@ -48,7 +48,7 @@ router.post('/refresh', authLimiter, validate(refreshSchema), controller.refresh
 
 // OTP & Password Recovery
 router.post('/send-otp', otpLimiter, validate(sendOtpSchema), controller.sendOtp);
-router.post('/verify-otp', otpLimiter, validate(verifyOtpSchema), controller.verifyOtp);
+router.post('/verify-otp', authLimiter, validate(verifyOtpSchema), controller.verifyOtp);
 router.post('/forgot-password', authLimiter, validate(forgotPasswordSchema), controller.forgotPassword);
 router.post('/reset-password', authLimiter, validate(resetPasswordSchema), controller.resetPassword);
 

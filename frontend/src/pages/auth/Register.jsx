@@ -12,7 +12,6 @@ import {
   ArrowRight,
   AlertCircle,
   RefreshCw,
-  Clock,
   Check,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
@@ -21,6 +20,8 @@ import AuthLayout from './AuthLayout.jsx';
 import {
   PasswordStrengthMeter,
   OtpInput,
+  OtpCountdownBar,
+  DemoOtpBanner,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 const GST_STATE_MAP = {
@@ -71,11 +72,13 @@ export default function Register() {
 
   const [step, setStep] = useState(1); // 1: Form details, 2: Dual OTP Verification, 3: Success
   const [emailOtp, setEmailOtp] = useState('');
-  const [demoEmailOtp, setDemoEmailOtp] = useState('123456');
+  const [demoEmailOtp, setDemoEmailOtp] = useState(null);
+  const [otpSentEmail, setOtpSentEmail] = useState('');
+  const [otpResetKey, setOtpResetKey] = useState(0);
+  const [resendingOtp, setResendingOtp] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [countdown, setCountdown] = useState(300); // 5 minutes
 
   // Auto-detect state from GSTIN
   const detectedState = useMemo(() => {
@@ -108,9 +111,33 @@ export default function Register() {
     if (e) e.preventDefault();
     setError(null);
 
-    // Validation
-    if (!formData.fullName.trim() || !formData.email.trim() || !formData.phone.trim()) {
-      setError('Please provide your full contact name, business email, and mobile phone.');
+    // Validation aligned with buyerRegisterSchema before OTP step
+    if (formData.fullName.trim().length < 2) {
+      setError('Please enter your contact person full name (minimum 2 characters).');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(formData.email.trim())) {
+      setError('Please provide a valid corporate email address.');
+      return;
+    }
+    if (formData.phone.trim().length < 10) {
+      setError('Please provide a valid 10-digit mobile number.');
+      return;
+    }
+    if (formData.companyName.trim().length < 2) {
+      setError('Please enter your legal company name.');
+      return;
+    }
+    if (formData.gstNumber.trim() && formData.gstNumber.trim().length !== 15) {
+      setError('GSTIN must be 15 alphanumeric characters (or leave blank if unregistered).');
+      return;
+    }
+    if (formData.address.trim().length < 3 || formData.city.trim().length < 2 || formData.state.trim().length < 2) {
+      setError('Please provide complete registered address, city, and state details.');
+      return;
+    }
+    if (formData.pincode.trim().length < 6) {
+      setError('Please enter a valid 6-digit postal pincode.');
       return;
     }
     if (formData.password.length < 8) {
@@ -126,18 +153,42 @@ export default function Register() {
       return;
     }
 
+    const cleanEmail = formData.email.trim().toLowerCase();
+    if (otpSentEmail === cleanEmail) {
+      setStep(2);
+      return;
+    }
+
     setLoading(true);
 
     try {
       // Trigger Email OTP from backend
       const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
-      setDemoEmailOtp(res?.debugOtp || '123456');
-      setCountdown(300);
+      setDemoEmailOtp(res?.debugOtp || null);
+      setOtpSentEmail(cleanEmail);
+      setEmailOtp('');
+      setOtpResetKey((k) => k + 1);
       setStep(2);
     } catch (err) {
       setError(err.message || 'Failed to dispatch verification code. Please check your email.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setError(null);
+    setResendingOtp(true);
+    try {
+      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
+      setDemoEmailOtp(res?.debugOtp || null);
+      setOtpSentEmail(formData.email.trim().toLowerCase());
+      setEmailOtp('');
+      setOtpResetKey((k) => k + 1);
+    } catch (err) {
+      setError(err.message || 'Unable to resend verification code.');
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -152,8 +203,8 @@ export default function Register() {
     setLoading(true);
 
     try {
-      // 1. Verify Email OTP with backend
-      await api.verifyOtp(formData.email.trim(), emailOtp.trim(), 'EMAIL_VERIFY');
+      // 1. Validate Email OTP without consuming prematurely in case registration hits validation/conflict
+      await api.verifyOtp(formData.email.trim(), emailOtp.trim(), 'EMAIL_VERIFY', false);
 
       // 2. Submit complete buyer registration
       await api.registerBuyer({
@@ -494,25 +545,24 @@ export default function Register() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="font-bold text-[#0f172a]">Email Verification Code (6 Digits)</span>
-              <span className="font-mono text-[#65717f] text-[11px] flex items-center gap-1">
-                <Clock size={12} /> {Math.floor(countdown / 60)}:{(countdown % 60).toString().padStart(2, '0')}
-              </span>
+              <OtpCountdownBar
+                seconds={300}
+                resetKey={otpResetKey}
+                cooldown={60}
+                onResend={handleResendOtp}
+                resending={resendingOtp}
+              />
             </div>
 
             <OtpInput value={emailOtp} onChange={setEmailOtp} length={6} disabled={loading} />
 
-            <div className="mt-2.5 flex items-center justify-between rounded-lg bg-[#f8faf9] p-2 border border-[#e2e8e5]">
-              <span className="text-[11px] font-semibold text-[#65717f]">
-                Demo Email Code: <strong className="font-mono text-[#0b7a55]">{demoEmailOtp}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setEmailOtp(demoEmailOtp)}
-                className="rounded bg-[#0b7a55] px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-[#08603f]"
-              >
-                Auto-Fill
-              </button>
-            </div>
+            <DemoOtpBanner
+              code={demoEmailOtp}
+              label="Verification Code"
+              buttonLabel="Auto-Fill"
+              onFill={setEmailOtp}
+              emptyHint="Enter the 6-digit verification code sent to your email."
+            />
           </div>
 
           <div className="flex gap-2 pt-2">

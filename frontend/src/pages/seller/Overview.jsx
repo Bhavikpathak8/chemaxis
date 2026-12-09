@@ -94,7 +94,7 @@ export default function Overview() {
           </div>
           <button
             type="button"
-            onClick={() => navigate('/profile')}
+            onClick={() => navigate('/seller/profile')}
             className="shrink-0 text-xs font-bold text-amber-800 underline hover:text-amber-900"
           >
             Review Documents

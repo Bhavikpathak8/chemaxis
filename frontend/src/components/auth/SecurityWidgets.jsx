@@ -169,6 +169,92 @@ export function OtpInput({ value = '', onChange, length = 6, disabled = false })
 }
 
 /* =========================================================================
+   2B. SHARED OTP COUNTDOWN, RESEND & FALLBACK CODE BANNER
+   ========================================================================= */
+function formatSeconds(sec) {
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
+}
+
+export function OtpCountdownBar({
+  seconds = 300,
+  resetKey = 0,
+  cooldown = 60,
+  onResend,
+  resending = false,
+}) {
+  const [remaining, setRemaining] = useState(seconds);
+  const [resendIn, setResendIn] = useState(cooldown);
+
+  useEffect(() => {
+    setRemaining(seconds);
+    setResendIn(cooldown);
+  }, [seconds, cooldown, resetKey]);
+
+  useEffect(() => {
+    if (remaining <= 0 && resendIn <= 0) return undefined;
+    const timer = setInterval(() => {
+      setRemaining((r) => (r > 0 ? r - 1 : 0));
+      setResendIn((c) => (c > 0 ? c - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [remaining, resendIn]);
+
+  return (
+    <div className="flex items-center gap-3 text-[11px]">
+      {onResend && (
+        resendIn > 0 ? (
+          <span className="font-medium text-[#65717f]">Resend in {resendIn}s</span>
+        ) : (
+          <button
+            type="button"
+            disabled={resending}
+            onClick={onResend}
+            className="font-bold text-[#0b7a55] hover:underline disabled:opacity-50"
+          >
+            {resending ? 'Sending...' : 'Resend Code'}
+          </button>
+        )
+      )}
+      <span className={`font-mono flex items-center gap-1 ${remaining <= 30 ? 'text-red-600 font-bold' : 'text-[#65717f]'}`}>
+        <Clock size={12} /> {remaining > 0 ? formatSeconds(remaining) : 'Expired'}
+      </span>
+    </div>
+  );
+}
+
+export function DemoOtpBanner({
+  code,
+  label = 'Verification Code',
+  buttonLabel = 'Auto-Fill',
+  onFill,
+  emptyHint = 'Enter the 6-digit verification code sent to your registered email inbox.',
+}) {
+  if (!code) {
+    return (
+      <p className="mt-2.5 text-[11px] text-[#65717f] leading-relaxed">
+        {emptyHint}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-2.5 flex items-center justify-between rounded-lg bg-[#f8faf9] p-2 border border-[#e2e8e5]">
+      <span className="text-[11px] font-semibold text-[#65717f]">
+        {label}: <strong className="font-mono text-[#0b7a55]">{code}</strong>
+      </span>
+      <button
+        type="button"
+        onClick={() => onFill(code)}
+        className="rounded bg-[#0b7a55] px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-[#08603f]"
+      >
+        {buttonLabel}
+      </button>
+    </div>
+  );
+}
+
+/* =========================================================================
    3. INSTITUTIONAL FORGOT PASSWORD MODAL
    Complete 3-step recovery: Email -> OTP Check -> New Password
    ========================================================================= */
@@ -209,20 +295,18 @@ export function ForgotPasswordModal({ isOpen, onClose, initialEmail = '', onPass
 
     try {
       const res = await api.forgotPassword(email.trim());
-      setDemoOtp(res?.debugOtp || '123456');
+      setDemoOtp(res?.debugOtp || null);
+      setOtp('');
       setCountdown(60);
       setStep(2);
-    } catch {
-      // Offline / client simulation fallback
-      setDemoOtp('582910');
-      setCountdown(60);
-      setStep(2);
+    } catch (err) {
+      setError(err.message || 'Unable to send recovery code. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  // Step 2: Verify OTP
+  // Step 2: Verify OTP without consuming (Step 3 consumes atomically on password update)
   const handleVerifyOtp = async (e) => {
     if (e) e.preventDefault();
     if (otp.length < 6) {
@@ -233,14 +317,10 @@ export function ForgotPasswordModal({ isOpen, onClose, initialEmail = '', onPass
     setLoading(true);
 
     try {
-      await api.verifyOtp(email.trim(), otp.trim(), 'RESET_PASSWORD');
+      await api.verifyOtp(email.trim(), otp.trim(), 'RESET_PASSWORD', false);
       setStep(3);
     } catch (err) {
-      if (otp === demoOtp || otp === '123456') {
-        setStep(3);
-      } else {
-        setError(err.message || 'Invalid or expired verification code.');
-      }
+      setError(err.message || 'Invalid or expired verification code.');
     } finally {
       setLoading(false);
     }
@@ -501,9 +581,10 @@ export function TwoFactorVerifyStep({
   phone,
   onVerify,
   onCancel,
+  onResend,
   loading = false,
   error = null,
-  initialOtp = '123456',
+  initialOtp = null,
 }) {
   const [otp, setOtp] = useState('');
   const [trustDevice, setTrustDevice] = useState(true);
@@ -554,7 +635,10 @@ export function TwoFactorVerifyStep({
           ) : (
             <button
               type="button"
-              onClick={() => setCountdown(45)}
+              onClick={async () => {
+                if (onResend) await onResend();
+                setCountdown(45);
+              }}
               className="font-bold text-[#0b7a55] hover:underline text-[11px]"
             >
               Resend Code
@@ -628,9 +712,9 @@ export function RegistrationOtpModal({
   onVerified,
   loading = false,
   error = null,
+  demoCode = null,
 }) {
   const [otp, setOtp] = useState('');
-  const [demoCode] = useState('839201');
 
   if (!isOpen) return null;
 
@@ -677,18 +761,7 @@ export function RegistrationOtpModal({
             </label>
             <OtpInput value={otp} onChange={setOtp} length={6} disabled={loading} />
 
-            <div className="mt-3 flex items-center justify-between rounded-lg bg-[#e4f2ec] p-2 text-xs border border-[#0b7a55]/20">
-              <span className="text-[11px] font-semibold text-[#0b7a55]">
-                Verification Code: <strong className="font-mono">{demoCode}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => setOtp(demoCode)}
-                className="rounded bg-[#0b7a55] px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-[#08603f]"
-              >
-                Auto-Fill
-              </button>
-            </div>
+            <DemoOtpBanner code={demoCode} onFill={setOtp} />
           </div>
 
           <div className="flex gap-2">
