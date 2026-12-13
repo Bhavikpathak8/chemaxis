@@ -58,7 +58,7 @@ export function FileInput({ label, hint, file, onChange, required, accept = '.pd
   };
 
   return (
-    <div>
+    <div className="min-w-0">
       {label ? <label htmlFor={id} className="mb-1 block text-[13px] font-medium text-ink">{label}{required ? <span className="text-danger" aria-hidden> *</span> : null}</label> : null}
       <div
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}

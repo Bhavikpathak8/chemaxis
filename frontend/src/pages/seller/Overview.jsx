@@ -122,7 +122,7 @@ export default function Overview() {
                 <Panel title="Needs your attention">
                   {awaiting.length === 0 && empty.length === 0 ? <p className="py-4 text-center text-[13.5px] text-ink-3">Nothing needs attention.</p> : (
                     <ul className="space-y-2 text-[13.5px]">
-                      {awaiting.map((c) => <li key={c.id}><strong className="font-medium">{c.name}</strong> is waiting for C-Tech to approve and price it.</li>)}
+                      {awaiting.map((c) => <li key={c.id}><strong className="font-medium">{c.name}</strong> is waiting for ChemAxis to approve and price it.</li>)}
                       {empty.map((c) => <li key={c.id}><strong className="font-medium">{c.name}</strong> is out of stock. <Link to="/seller/inventory" className="font-medium text-brand hover:underline">Update stock</Link></li>)}
                     </ul>
                   )}

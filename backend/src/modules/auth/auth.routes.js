@@ -24,23 +24,32 @@ const {
 
 const router = express.Router();
 const uploadSellerDoc = createUploader('seller-docs');
+const uploadBuyerDoc = createUploader('buyer-docs');
 
 // Public Auth Endpoints
 router.post('/register', validate(registerSchema), controller.register);
 router.post('/register/buyer', validate(buyerRegisterSchema), controller.registerBuyer);
 router.post('/register/seller', validate(sellerRegisterSchema), controller.registerSeller);
 
-// Onboarding document upload (saves physical file to uploads/seller-docs)
-router.post('/upload-doc', uploadSellerDoc.single('file'), asyncHandler(async (req, res) => {
-  if (!req.file) throw new BadRequestError('No file uploaded');
-  const fileUrl = `/uploads/seller-docs/${req.file.filename}`;
-  res.json({
-    success: true,
-    fileUrl,
-    fileName: req.file.originalname,
-    storedName: req.file.filename,
-  });
-}));
+// Onboarding document upload (saves physical file to uploads/seller-docs or uploads/buyer-docs)
+router.post(
+  '/upload-doc',
+  (req, res, next) => {
+    const handler = req.query.kind === 'buyer' ? uploadBuyerDoc : uploadSellerDoc;
+    return handler.single('file')(req, res, next);
+  },
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw new BadRequestError('No file uploaded');
+    const folder = req.query.kind === 'buyer' ? 'buyer-docs' : 'seller-docs';
+    const fileUrl = `/uploads/${folder}/${req.file.filename}`;
+    res.json({
+      success: true,
+      fileUrl,
+      fileName: req.file.originalname,
+      storedName: req.file.filename,
+    });
+  }),
+);
 
 router.post('/login', authLimiter, validate(loginSchema), controller.login);
 router.post('/login/2fa', authLimiter, validate(verify2FaLoginSchema), controller.verify2FaLogin);

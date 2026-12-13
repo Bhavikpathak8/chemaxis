@@ -244,39 +244,64 @@ async function registerBuyer(dto) {
 
   const passwordHash = await bcrypt.hash(dto.password, SALT_ROUNDS);
 
-  const userId = await withTransaction(async (client) => {
+  const cleanContact = (dto.contactPerson || dto.fullName || '').trim();
+  const cleanGst = dto.gstNumber && dto.gstNumber.trim() ? dto.gstNumber.trim().toUpperCase() : null;
+  const derivedPan = dto.panNumber && dto.panNumber.trim()
+    ? dto.panNumber.trim().toUpperCase()
+    : cleanGst
+    ? cleanGst.slice(2, 12)
+    : null;
+
+  const { userId, buyerId } = await withTransaction(async (client) => {
     const userResult = await client.query(
       `INSERT INTO users (email, password_hash, role, phone, full_name, is_email_verified, is_phone_verified)
        VALUES ($1, $2, 'BUYER', $3, $4, TRUE, TRUE)
        RETURNING id`,
-      [cleanEmail, passwordHash, cleanPhone, dto.fullName || dto.companyName],
+      [cleanEmail, passwordHash, cleanPhone, cleanContact || dto.companyName],
     );
     const newUserId = userResult.rows[0].id;
 
-    await client.query(
+    const buyerResult = await client.query(
       `INSERT INTO buyers (
-         user_id, company_name, contact_person, business_type, gst_number, pan_number,
-         address, city, state, pincode, verification_status
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING')`,
+         user_id, company_name, contact_person, business_type, gst_number, pan_number, cin_number,
+         address, city, state, pincode, website, verification_status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PENDING')
+       RETURNING id`,
       [
         newUserId,
         dto.companyName,
-        dto.fullName || dto.contactPerson || dto.companyName,
+        cleanContact || dto.companyName,
         dto.businessType || 'Chemical Procurement End-User',
-        dto.gstNumber ? dto.gstNumber.trim().toUpperCase() : null,
-        dto.panNumber ? dto.panNumber.trim().toUpperCase() : null,
+        cleanGst,
+        derivedPan,
+        dto.cinNumber ? dto.cinNumber.trim().toUpperCase() : null,
         dto.address,
         dto.city,
         dto.state,
         dto.pincode,
+        dto.website || null,
       ],
     );
+    const newBuyerId = buyerResult.rows[0].id;
+
+    // Attach compliance documents if uploaded during registration
+    if (Array.isArray(dto.documents)) {
+      for (const doc of dto.documents) {
+        if (doc.type && doc.fileUrl) {
+          await client.query(
+            `INSERT INTO buyer_documents (buyer_id, type, file_url, doc_name)
+             VALUES ($1, $2, $3, $4)`,
+            [newBuyerId, doc.type, doc.fileUrl, doc.name || doc.type],
+          );
+        }
+      }
+    }
 
     // Initial audit log
     await client.query(
       `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata)
        VALUES ($1, 'BUYER_REGISTERED', 'BUYER', $2, $3)`,
-      [newUserId, String(newUserId), { companyName: dto.companyName, email: cleanEmail }],
+      [newUserId, String(newBuyerId), { companyName: dto.companyName, email: cleanEmail }],
     );
 
     // Consume any pending email verification OTP only once user creation commits
@@ -285,12 +310,12 @@ async function registerBuyer(dto) {
       [cleanEmail],
     );
 
-    return newUserId;
+    return { userId: newUserId, buyerId: newBuyerId };
   });
 
   // Dispatch Welcome email asynchronously
   sendWelcomeEmail(cleanEmail, {
-    fullName: dto.fullName || dto.companyName,
+    fullName: cleanContact || dto.companyName,
     role: 'BUYER',
     companyName: dto.companyName,
   }).catch((err) => console.warn('[Welcome Email Notice]', err.message));
@@ -299,6 +324,7 @@ async function registerBuyer(dto) {
     success: true,
     message: 'Buyer account registered successfully. Your profile is verified and pending activation.',
     userId,
+    buyerId,
   };
 }
 
@@ -574,7 +600,7 @@ async function setup2Fa(userId) {
 
   const email = rows[0].email;
   const secret = totpUtil.generateSecret();
-  const uri = totpUtil.generateTotpUri(email, 'C-Tech Trade Desk', secret);
+  const uri = totpUtil.generateTotpUri(email, 'ChemAxis Trade Desk', secret);
   const qrCodeUrl = await QRCode.toDataURL(uri);
 
   return { secret, qrCodeUrl, uri };

@@ -25,7 +25,7 @@ export default function PartyPanel({ kind, party, onChanged }) {
   );
 
   const base = `/users/${kind}s/${party.id}`;
-  const docs = useFetch(kind === 'seller' ? `${base}/documents` : null);
+  const docs = useFetch(`${base}/documents`);
   const approve = useAction(() => api.patch(`${base}/approve`), { success: `${party.company_name} approved` });
   const reject = useAction((reason) => api.patch(`${base}/reject`, { reason }), { success: `${party.company_name} rejected` });
   const gst = useAction((verified) => api.patch(`${base}/gst-verify`, { verified }), { success: 'GST status updated' });
@@ -62,7 +62,7 @@ export default function PartyPanel({ kind, party, onChanged }) {
 
       {pending && !party.gst_verified ? (
         <Banner tone="wait" title="GST not verified.">
-          Check the GSTIN below{kind === 'seller' ? ' against the uploaded certificate' : ''} and mark it verified before approving. Unverified accounts see a banner in their portal.
+          Check the GSTIN below against the uploaded certificate and mark it verified before approving. Unverified accounts see a banner in their portal.
         </Banner>
       ) : null}
 
@@ -109,61 +109,57 @@ export default function PartyPanel({ kind, party, onChanged }) {
           )}{' '}
           · <span className="fig font-mono">{party.gst_number || 'N/A'}</span>
         </p>
-        {kind === 'seller' ? (
-          <p className="mt-1 text-[13px] text-ink-2">
-            Certificate:{' '}
-            {docs.loading ? (
-              'checking…'
-            ) : gstDoc ? (
-              <DocLink url={gstDoc.file_url}>Open uploaded GST certificate</DocLink>
-            ) : (
-              'not uploaded yet'
-            )}
-          </p>
-        ) : null}
+        <p className="mt-1 text-[13px] text-ink-2">
+          Certificate:{' '}
+          {docs.loading ? (
+            'checking…'
+          ) : gstDoc ? (
+            <DocLink url={gstDoc.file_url}>Open uploaded GST certificate</DocLink>
+          ) : (
+            'not uploaded yet'
+          )}
+        </p>
       </Panel>
 
-      {kind === 'seller' ? (
-        <Panel title="Submitted Compliance Documents" flush>
-          {docs.loading && !docs.data ? (
-            <Skeleton rows={2} />
-          ) : (docs.data ?? []).length === 0 ? (
-            <p className="px-4 py-5 text-[13.5px] text-ink-3">The seller has not uploaded any documents.</p>
-          ) : (
-            <ul className="divide-y divide-[#edf2ef]">
-              {docs.data.map((d) => (
-                <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#f8faf9] transition-colors">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e4f2ec] text-[#0b7a55]">
-                      <FileText size={16} />
+      <Panel title="Submitted Compliance Documents" flush>
+        {docs.loading && !docs.data ? (
+          <Skeleton rows={2} />
+        ) : (docs.data ?? []).length === 0 ? (
+          <p className="px-4 py-5 text-[13.5px] text-ink-3">This {kind} has not uploaded any documents yet.</p>
+        ) : (
+          <ul className="divide-y divide-[#edf2ef]">
+            {docs.data.map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#f8faf9] transition-colors">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e4f2ec] text-[#0b7a55]">
+                    <FileText size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-xs text-[#0f172a] truncate">
+                      {DOC_LABEL[d.type] ?? d.type}
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-xs text-[#0f172a] truncate">
-                        {DOC_LABEL[d.type] ?? d.type}
-                      </div>
-                      <div className="text-[11px] text-[#65717f] flex items-center gap-1.5 mt-0.5 font-mono">
-                        <span>Uploaded: {date(d.uploaded_at)}</span>
-                        {d.doc_name && d.doc_name !== d.type && (
-                          <>
-                            <span>•</span>
-                            <span className="truncate max-w-[180px]">{d.doc_name}</span>
-                          </>
-                        )}
-                      </div>
+                    <div className="text-[11px] text-[#65717f] flex items-center gap-1.5 mt-0.5 font-mono">
+                      <span>Uploaded: {date(d.uploaded_at)}</span>
+                      {d.doc_name && d.doc_name !== d.type && (
+                        <>
+                          <span>•</span>
+                          <span className="truncate max-w-[180px]">{d.doc_name}</span>
+                        </>
+                      )}
                     </div>
                   </div>
-                  <DocLink
-                    url={d.file_url}
-                    className="shrink-0 px-3 py-1.5 rounded-lg bg-[#e4f2ec] text-[#0b7a55] hover:bg-[#0b7a55] hover:text-white text-xs font-bold transition-all shadow-xs"
-                  >
-                    View document
-                  </DocLink>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      ) : null}
+                </div>
+                <DocLink
+                  url={d.file_url}
+                  className="shrink-0 px-3 py-1.5 rounded-lg bg-[#e4f2ec] text-[#0b7a55] hover:bg-[#0b7a55] hover:text-white text-xs font-bold transition-all shadow-xs"
+                >
+                  View document
+                </DocLink>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
 
       {/* Reject with Reason Drawer/Input */}
       {rejecting ? (

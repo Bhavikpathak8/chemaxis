@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
+import { normalizeIndianPhone, v } from '../../lib/form.js';
 import AuthLayout from './AuthLayout.jsx';
 import {
   PasswordStrengthMeter,
@@ -76,11 +77,12 @@ export default function RegisterSeller() {
   // Uploaded Documents state
   const [documents, setDocuments] = useState([
     { type: 'GST_CERTIFICATE', label: 'GST Registration Certificate (Form REG-06) *', file: null, fileName: '', fileUrl: '' },
-    { type: 'COMPANY_LICENSE', label: 'Certificate of Incorporation / Factory License *', file: null, fileName: '', fileUrl: '' },
-    { type: 'PAN_CARD', label: 'Company PAN Card *', file: null, fileName: '', fileUrl: '' },
+    { type: 'COMPANY_LICENSE', label: 'Certificate of Incorporation / Factory License', file: null, fileName: '', fileUrl: '' },
+    { type: 'PAN_CARD', label: 'Company PAN Card', file: null, fileName: '', fileUrl: '' },
     { type: 'ADDRESS_PROOF', label: 'Plant Electricity Bill / GIDC Allotment Letter', file: null, fileName: '', fileUrl: '' },
   ]);
   const [uploadingIdx, setUploadingIdx] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   // Verification state
   const [otp, setOtp] = useState('');
@@ -99,21 +101,82 @@ export default function RegisterSeller() {
     return null;
   }, [formData.gstNumber]);
 
-  const handleChange = (field, value) => {
-    setFormData((prev) => {
-      const updated = { ...prev, [field]: value };
-      if (field === 'gstNumber') {
-        const upper = value.toUpperCase();
-        updated.gstNumber = upper;
-        if (upper.length >= 2 && GST_STATE_MAP[upper.slice(0, 2)]) {
-          updated.state = GST_STATE_MAP[upper.slice(0, 2)];
+  const validateSellerField = (field, val, all) => {
+    switch (field) {
+      case 'contactPerson':
+        return v.required('contact person full name')(val) || v.personName()(val);
+      case 'email':
+        return v.required('corporate email address')(val) || v.email()(val);
+      case 'phone':
+        return v.required('10-digit mobile number')(val) || v.phone()(val);
+      case 'password':
+        return v.required('password')(val) || v.strongPassword()(val);
+      case 'confirmPassword':
+        if (!val) return 'Re-enter your password';
+        return val === all.password ? null : 'Passwords do not match';
+      case 'companyName':
+        return v.required('legal company name')(val) || v.companyName()(val);
+      case 'businessType':
+        return v.required('business classification')(val) || v.businessType()(val);
+      case 'gstNumber':
+        return v.required('15-character GSTIN')(val) || v.gstin()(val);
+      case 'panNumber': {
+        const err = v.pan()(val);
+        if (err) return err;
+        const gst = String(all.gstNumber || '').trim().toUpperCase();
+        const pan = String(val || '').trim().toUpperCase();
+        if (gst.length === 15 && pan.length === 10 && pan !== gst.slice(2, 12)) {
+          return 'PAN must match characters 3–12 of your GSTIN';
         }
-        if (upper.length >= 12 && !prev.panNumber) {
-          updated.panNumber = upper.slice(2, 12);
-        }
+        return null;
       }
-      return updated;
-    });
+      case 'cinNumber':
+        return v.cin()(val);
+      case 'website':
+        return v.url()(val);
+      case 'address':
+        return v.required('registered plant address')(val) || v.minLen(5, 'Registered address')(val);
+      case 'city':
+        return v.required('city')(val) || v.cityState('City')(val);
+      case 'state':
+        return v.required('state')(val) || v.cityState('State')(val);
+      case 'pincode':
+        return v.required('6-digit pincode')(val) || v.pincode()(val);
+      default:
+        return null;
+    }
+  };
+
+  const handleChange = (field, value) => {
+    const updated = { ...formData, [field]: value };
+    if (field === 'gstNumber') {
+      const upper = value.toUpperCase();
+      updated.gstNumber = upper;
+      if (upper.length >= 2 && GST_STATE_MAP[upper.slice(0, 2)]) {
+        updated.state = GST_STATE_MAP[upper.slice(0, 2)];
+      }
+      if (upper.length >= 12 && !formData.panNumber) {
+        updated.panNumber = upper.slice(2, 12);
+      }
+    }
+    setFormData(updated);
+    if (error) setError(null);
+    if (fieldErrors[field] || (field === 'password' && fieldErrors.confirmPassword) || (field === 'gstNumber' && fieldErrors.panNumber)) {
+      setFieldErrors((fe) => ({
+        ...fe,
+        [field]: validateSellerField(field, updated[field], updated),
+        ...(field === 'password' && fe.confirmPassword
+          ? { confirmPassword: validateSellerField('confirmPassword', updated.confirmPassword, updated) }
+          : {}),
+        ...(field === 'gstNumber' && fe.panNumber
+          ? { panNumber: validateSellerField('panNumber', updated.panNumber, updated) }
+          : {}),
+      }));
+    }
+  };
+
+  const handleBlur = (field) => {
+    setFieldErrors((fe) => ({ ...fe, [field]: validateSellerField(field, formData[field], formData) }));
   };
 
   const handleFileUpload = async (index, e) => {
@@ -150,24 +213,16 @@ export default function RegisterSeller() {
   const handleStep1Submit = (e) => {
     if (e) e.preventDefault();
     setError(null);
-    if (formData.contactPerson.trim().length < 2) {
-      setError('Please enter contact person full name (minimum 2 characters).');
-      return;
+    const step1Fields = ['contactPerson', 'email', 'phone', 'password', 'confirmPassword'];
+    const errs = {};
+    for (const f of step1Fields) {
+      const msg = validateSellerField(f, formData[f], formData);
+      if (msg) errs[f] = msg;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(formData.email.trim())) {
-      setError('Please provide a valid corporate email address.');
-      return;
-    }
-    if (formData.phone.trim().length < 10) {
-      setError('Please provide a valid 10-digit mobile number.');
-      return;
-    }
-    if (formData.password.length < 8) {
-      setError('Password must be at least 8 characters long.');
-      return;
-    }
-    if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match.');
+    setFieldErrors((prev) => ({ ...prev, ...errs }));
+    const first = Object.keys(errs)[0];
+    if (first) {
+      setError(errs[first]);
       return;
     }
     setStep(2);
@@ -177,16 +232,16 @@ export default function RegisterSeller() {
   const handleStep2Submit = (e) => {
     if (e) e.preventDefault();
     setError(null);
-    if (formData.companyName.trim().length < 2 || formData.address.trim().length < 3) {
-      setError('Please provide legal company name and registered plant address.');
-      return;
+    const step2Fields = ['companyName', 'businessType', 'gstNumber', 'panNumber', 'cinNumber', 'website', 'address', 'city', 'state', 'pincode'];
+    const errs = {};
+    for (const f of step2Fields) {
+      const msg = validateSellerField(f, formData[f], formData);
+      if (msg) errs[f] = msg;
     }
-    if (formData.gstNumber.trim().length !== 15) {
-      setError('GSTIN must be exactly 15 alphanumeric characters.');
-      return;
-    }
-    if (formData.city.trim().length < 2 || formData.state.trim().length < 2 || formData.pincode.trim().length < 6) {
-      setError('Please provide complete city, state, and 6-digit pincode details.');
+    setFieldErrors((prev) => ({ ...prev, ...errs }));
+    const first = Object.keys(errs)[0];
+    if (first) {
+      setError(errs[first]);
       return;
     }
     setStep(3);
@@ -211,7 +266,9 @@ export default function RegisterSeller() {
 
     setLoading(true);
     try {
-      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY', formData.phone.trim());
+      const cleanEmail = formData.email.trim().toLowerCase();
+      const cleanPhone = normalizeIndianPhone(formData.phone);
+      const res = await api.sendOtp(cleanEmail, 'EMAIL_VERIFY', cleanPhone);
       setDemoOtp(res?.debugOtp || null);
       setOtpChannels(res?.channels || null);
       setOtpSentEmail(cleanEmail);
@@ -229,10 +286,12 @@ export default function RegisterSeller() {
     setError(null);
     setResendingOtp(true);
     try {
-      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY', formData.phone.trim());
+      const cleanEmail = formData.email.trim().toLowerCase();
+      const cleanPhone = normalizeIndianPhone(formData.phone);
+      const res = await api.sendOtp(cleanEmail, 'EMAIL_VERIFY', cleanPhone);
       setDemoOtp(res?.debugOtp || null);
       setOtpChannels(res?.channels || null);
-      setOtpSentEmail(formData.email.trim().toLowerCase());
+      setOtpSentEmail(cleanEmail);
       setOtp('');
       setOtpResetKey((k) => k + 1);
     } catch (err) {
@@ -261,9 +320,9 @@ export default function RegisterSeller() {
         fullName: formData.contactPerson.trim(),
         contactPerson: formData.contactPerson.trim(),
         email: formData.email.trim(),
-        phone: formData.phone.trim(),
+        phone: normalizeIndianPhone(formData.phone),
         companyName: formData.companyName.trim(),
-        businessType: formData.businessType,
+        businessType: formData.businessType.trim(),
         gstNumber: formData.gstNumber.trim().toUpperCase(),
         panNumber: formData.panNumber.trim().toUpperCase() || undefined,
         cinNumber: formData.cinNumber.trim().toUpperCase() || undefined,
@@ -337,7 +396,7 @@ export default function RegisterSeller() {
 
       {/* STEP 1: Personal / Contact Information */}
       {step === 1 && (
-        <form onSubmit={handleStep1Submit} className="space-y-4 text-xs">
+        <form onSubmit={handleStep1Submit} noValidate className="space-y-4 text-xs">
           <div>
             <label className="block font-bold text-[#0f172a] mb-1">
               Authorized Representative / Contact Person *
@@ -349,10 +408,12 @@ export default function RegisterSeller() {
                 required
                 value={formData.contactPerson}
                 onChange={(e) => handleChange('contactPerson', e.target.value)}
+                onBlur={() => handleBlur('contactPerson')}
                 placeholder="e.g. Rajesh Patel (Head of Sales / Director)"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.contactPerson ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
             </div>
+            {fieldErrors.contactPerson && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.contactPerson}</p>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -367,10 +428,12 @@ export default function RegisterSeller() {
                   required
                   value={formData.email}
                   onChange={(e) => handleChange('email', e.target.value)}
+                  onBlur={() => handleBlur('email')}
                   placeholder="rajesh@apexsolvents.com"
-                  className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                  className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.email ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
                 />
               </div>
+              {fieldErrors.email && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.email}</p>}
             </div>
 
             <div>
@@ -384,10 +447,12 @@ export default function RegisterSeller() {
                   required
                   value={formData.phone}
                   onChange={(e) => handleChange('phone', e.target.value)}
+                  onBlur={() => handleBlur('phone')}
                   placeholder="9825098765"
-                  className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                  className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.phone ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
                 />
               </div>
+              {fieldErrors.phone && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.phone}</p>}
             </div>
           </div>
 
@@ -401,10 +466,12 @@ export default function RegisterSeller() {
                   required
                   value={formData.password}
                   onChange={(e) => handleChange('password', e.target.value)}
+                  onBlur={() => handleBlur('password')}
                   placeholder="Min 8 characters"
-                  className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                  className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.password ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
                 />
               </div>
+              {fieldErrors.password && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.password}</p>}
             </div>
 
             <div>
@@ -416,10 +483,12 @@ export default function RegisterSeller() {
                   required
                   value={formData.confirmPassword}
                   onChange={(e) => handleChange('confirmPassword', e.target.value)}
+                  onBlur={() => handleBlur('confirmPassword')}
                   placeholder="Repeat password"
-                  className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                  className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.confirmPassword ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
                 />
               </div>
+              {fieldErrors.confirmPassword && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.confirmPassword}</p>}
             </div>
           </div>
 
@@ -437,7 +506,7 @@ export default function RegisterSeller() {
 
       {/* STEP 2: Company Information */}
       {step === 2 && (
-        <form onSubmit={handleStep2Submit} className="space-y-4 text-xs">
+        <form onSubmit={handleStep2Submit} noValidate className="space-y-4 text-xs">
           <div>
             <label className="block font-bold text-[#0f172a] mb-1">
               Legal Company Name *
@@ -449,10 +518,12 @@ export default function RegisterSeller() {
                 required
                 value={formData.companyName}
                 onChange={(e) => handleChange('companyName', e.target.value)}
+                onBlur={() => handleBlur('companyName')}
                 placeholder="e.g. Apex Solvents & Petrochemicals Pvt Ltd"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.companyName ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
             </div>
+            {fieldErrors.companyName && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.companyName}</p>}
           </div>
 
           <div>
@@ -462,7 +533,8 @@ export default function RegisterSeller() {
             <select
               value={formData.businessType}
               onChange={(e) => handleChange('businessType', e.target.value)}
-              className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+              onBlur={() => handleBlur('businessType')}
+              className={`h-10 w-full rounded-xl border bg-white px-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.businessType ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
             >
               {SELLER_TYPES.map((t) => (
                 <option key={t} value={t}>
@@ -470,6 +542,7 @@ export default function RegisterSeller() {
                 </option>
               ))}
             </select>
+            {fieldErrors.businessType && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.businessType}</p>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -483,14 +556,17 @@ export default function RegisterSeller() {
                 maxLength={15}
                 value={formData.gstNumber}
                 onChange={(e) => handleChange('gstNumber', e.target.value)}
+                onBlur={() => handleBlur('gstNumber')}
                 placeholder="24AAACA0000A1Z5"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 font-mono text-xs uppercase text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white px-3 font-mono text-xs uppercase text-[#0f172a] focus:outline-none ${fieldErrors.gstNumber ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
-              {detectedState && (
+              {fieldErrors.gstNumber ? (
+                <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.gstNumber}</p>
+              ) : detectedState ? (
                 <span className="text-[10.5px] font-semibold text-[#0b7a55] block mt-0.5">
                   Jurisdiction: {detectedState}
                 </span>
-              )}
+              ) : null}
             </div>
 
             <div>
@@ -501,10 +577,12 @@ export default function RegisterSeller() {
                 type="text"
                 maxLength={10}
                 value={formData.panNumber}
-                onChange={(e) => handleChange('panNumber', e.target.value)}
+                onChange={(e) => handleChange('panNumber', e.target.value.toUpperCase())}
+                onBlur={() => handleBlur('panNumber')}
                 placeholder="AAACA0000A"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 font-mono text-xs uppercase text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white px-3 font-mono text-xs uppercase text-[#0f172a] focus:outline-none ${fieldErrors.panNumber ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
+              {fieldErrors.panNumber && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.panNumber}</p>}
             </div>
           </div>
 
@@ -515,11 +593,14 @@ export default function RegisterSeller() {
               </label>
               <input
                 type="text"
+                maxLength={21}
                 value={formData.cinNumber}
-                onChange={(e) => handleChange('cinNumber', e.target.value)}
+                onChange={(e) => handleChange('cinNumber', e.target.value.toUpperCase())}
+                onBlur={() => handleBlur('cinNumber')}
                 placeholder="U24110GJ2015PTC082910"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 font-mono text-xs uppercase text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white px-3 font-mono text-xs uppercase text-[#0f172a] focus:outline-none ${fieldErrors.cinNumber ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
+              {fieldErrors.cinNumber && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.cinNumber}</p>}
             </div>
 
             <div>
@@ -530,9 +611,11 @@ export default function RegisterSeller() {
                 type="url"
                 value={formData.website}
                 onChange={(e) => handleChange('website', e.target.value)}
+                onBlur={() => handleBlur('website')}
                 placeholder="https://apexsolvents.com"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white px-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.website ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
+              {fieldErrors.website && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.website}</p>}
             </div>
           </div>
 
@@ -547,10 +630,12 @@ export default function RegisterSeller() {
                 required
                 value={formData.address}
                 onChange={(e) => handleChange('address', e.target.value)}
+                onBlur={() => handleBlur('address')}
                 placeholder="Plot 18/B, Dahej PCPIR Petrochemical Complex"
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                className={`h-10 w-full rounded-xl border bg-white pl-9 pr-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.address ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
             </div>
+            {fieldErrors.address && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.address}</p>}
           </div>
 
           <div className="grid grid-cols-3 gap-2">
@@ -561,8 +646,10 @@ export default function RegisterSeller() {
                 required
                 value={formData.city}
                 onChange={(e) => handleChange('city', e.target.value)}
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                onBlur={() => handleBlur('city')}
+                className={`h-10 w-full rounded-xl border bg-white px-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.city ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
+              {fieldErrors.city && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.city}</p>}
             </div>
             <div>
               <label className="block font-bold text-[#0f172a] mb-1">State *</label>
@@ -571,19 +658,24 @@ export default function RegisterSeller() {
                 required
                 value={formData.state}
                 onChange={(e) => handleChange('state', e.target.value)}
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                onBlur={() => handleBlur('state')}
+                className={`h-10 w-full rounded-xl border bg-white px-3 text-xs text-[#0f172a] focus:outline-none ${fieldErrors.state ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
+              {fieldErrors.state && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.state}</p>}
             </div>
             <div>
               <label className="block font-bold text-[#0f172a] mb-1">Pincode *</label>
               <input
                 type="text"
                 required
+                inputMode="numeric"
                 maxLength={6}
                 value={formData.pincode}
-                onChange={(e) => handleChange('pincode', e.target.value)}
-                className="h-10 w-full rounded-xl border border-[#d0ded7] bg-white px-3 font-mono text-xs text-[#0f172a] focus:border-[#0b7a55] focus:outline-none"
+                onChange={(e) => handleChange('pincode', e.target.value.replace(/\D/g, ''))}
+                onBlur={() => handleBlur('pincode')}
+                className={`h-10 w-full rounded-xl border bg-white px-3 font-mono text-xs text-[#0f172a] focus:outline-none ${fieldErrors.pincode ? 'border-red-400 bg-red-50/30 focus:border-red-500' : 'border-[#d0ded7] focus:border-[#0b7a55]'}`}
               />
+              {fieldErrors.pincode && <p className="mt-1 text-[11px] font-medium text-red-600">{fieldErrors.pincode}</p>}
             </div>
           </div>
 

@@ -25,71 +25,56 @@ async function findPendingBuyers() {
   return rows;
 }
 
-async function setSellerVerification(sellerId, status, rejectionReason = null, actingUserId = null) {
+async function setPartyVerification(kind, partyId, status, rejectionReason = null) {
+  const isSeller = kind === 'seller';
+  const table = isSeller ? 'sellers' : 'buyers';
+  const label = isSeller ? 'Seller' : 'Buyer';
   const { rows } = await pool.query(
-    `UPDATE sellers
+    `UPDATE ${table}
      SET verification_status = $2::verification_status,
          rejection_reason = $3,
          verified_at = CASE WHEN $2::verification_status = 'APPROVED' THEN now() ELSE NULL END,
          updated_at = now()
      WHERE id = $1 RETURNING *`,
-    [sellerId, status, rejectionReason],
+    [partyId, status, status === 'REJECTED' ? rejectionReason : null],
   );
-  if (rows.length === 0) throw new NotFoundError('Seller not found');
-  const seller = rows[0];
+  if (rows.length === 0) throw new NotFoundError(`${label} not found`);
+  const party = rows[0];
 
-  const { rows: userRows } = await pool.query('SELECT email FROM users WHERE id = $1', [seller.user_id]);
-  const sellerEmail = userRows[0]?.email;
+  const { rows: userRows } = await pool.query('SELECT email FROM users WHERE id = $1', [party.user_id]);
+  const email = userRows[0]?.email;
 
   if (status === 'APPROVED') {
     await notifyUser(
-      seller.user_id,
-      'SELLER_APPROVED',
+      party.user_id,
+      isSeller ? 'SELLER_APPROVED' : 'BUYER_APPROVED',
       'Account approved & verified',
-      'Your seller account has been approved. You can now list chemical products and manage quotes.',
+      isSeller
+        ? 'Your seller account has been approved. You can now list chemical products and manage quotes.'
+        : 'Your buyer account has been approved. You can now browse chemical catalog lots and request official spot quotations.',
     );
-    if (sellerEmail) {
-      const { sendSellerStatusEmail } = require('../../common/email');
-      await sendSellerStatusEmail(sellerEmail, seller.company_name, 'APPROVED').catch(() => null);
-    }
   } else if (status === 'REJECTED') {
     await notifyUser(
-      seller.user_id,
-      'SELLER_REJECTED',
+      party.user_id,
+      isSeller ? 'SELLER_REJECTED' : 'BUYER_REJECTED',
       'Verification details rejected',
       `Your verification application was not approved. Reason: ${rejectionReason || 'Incomplete documentation'}. You can correct and resubmit your details from your workspace.`,
     );
-    if (sellerEmail) {
-      const { sendSellerStatusEmail } = require('../../common/email');
-      await sendSellerStatusEmail(sellerEmail, seller.company_name, 'REJECTED', rejectionReason).catch(() => null);
-    }
   }
 
-  return seller;
-}
-
-async function setBuyerVerification(buyerId, status, rejectionReason = null, actingUserId = null) {
-  const { rows } = await pool.query(
-    `UPDATE buyers
-     SET verification_status = $2::verification_status,
-         updated_at = now()
-     WHERE id = $1 RETURNING *`,
-    [buyerId, status],
-  );
-  if (rows.length === 0) throw new NotFoundError('Buyer not found');
-  const buyer = rows[0];
-
-  if (status === 'APPROVED') {
-    await notifyUser(
-      buyer.user_id,
-      'BUYER_APPROVED',
-      'Account approved',
-      'Your buyer account has been approved. You can now browse chemical catalog lots and request official spot quotations.',
-    );
+  if (email && (status === 'APPROVED' || status === 'REJECTED')) {
+    const { sendAccountStatusEmail } = require('../../common/email');
+    await sendAccountStatusEmail(email, party.company_name, status, rejectionReason, kind).catch(() => null);
   }
 
-  return buyer;
+  return party;
 }
+
+const setSellerVerification = (sellerId, status, rejectionReason = null) =>
+  setPartyVerification('seller', sellerId, status, rejectionReason);
+
+const setBuyerVerification = (buyerId, status, rejectionReason = null) =>
+  setPartyVerification('buyer', buyerId, status, rejectionReason);
 
 async function deactivateUser(userId, actingUserId) {
   if (userId === actingUserId) throw new BadRequestError('You cannot ban your own account');
@@ -149,9 +134,14 @@ async function listBuyers(status) {
   return rows;
 }
 
-// Company documents the trader reviews before approving a seller.
+// Company documents the trader reviews before approving a seller or buyer.
 async function sellerDocuments(sellerId) {
   const { rows } = await pool.query(`SELECT * FROM seller_documents WHERE seller_id = $1 ORDER BY uploaded_at DESC`, [sellerId]);
+  return rows;
+}
+
+async function buyerDocuments(buyerId) {
+  const { rows } = await pool.query(`SELECT * FROM buyer_documents WHERE buyer_id = $1 ORDER BY uploaded_at DESC`, [buyerId]);
   return rows;
 }
 
@@ -187,6 +177,7 @@ module.exports = {
   listSellers,
   listBuyers,
   sellerDocuments,
+  buyerDocuments,
   setGstVerified,
   createStaff,
 };

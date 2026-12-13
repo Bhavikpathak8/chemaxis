@@ -9,6 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
+import { v } from '../../lib/form.js';
 import AuthLayout from './AuthLayout.jsx';
 import {
   PasswordStrengthMeter,
@@ -96,8 +97,9 @@ export default function ResetPasswordPage() {
 
   const handleSetNewPassword = async (e) => {
     if (e) e.preventDefault();
-    if (newPassword.length < 8) {
-      setError('New password must be at least 8 characters long.');
+    const pwdErr = v.strongPassword()(newPassword);
+    if (pwdErr) {
+      setError(pwdErr);
       return;
     }
     if (newPassword !== confirmPassword) {

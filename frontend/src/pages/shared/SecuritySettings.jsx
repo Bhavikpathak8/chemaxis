@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../lib/auth.jsx';
+import { v } from '../../lib/form.js';
 import {
   PasswordStrengthMeter,
   OtpInput,
@@ -71,8 +72,9 @@ export default function SecuritySettings() {
     setPwdError(null);
     setPwdSuccess(null);
 
-    if (newPassword.length < 8) {
-      setPwdError('New password must be at least 8 characters long.');
+    const pwdErr = v.strongPassword()(newPassword);
+    if (pwdErr) {
+      setPwdError(pwdErr);
       return;
     }
     if (newPassword !== confirmPassword) {

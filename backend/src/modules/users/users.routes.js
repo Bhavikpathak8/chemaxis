@@ -21,6 +21,7 @@ router.get('/buyers', requireRole(...ADMIN), validateQuery(statusQuery), control
 router.get('/sellers/pending', requireRole(...ADMIN), controller.getPendingSellers);
 router.get('/buyers/pending', requireRole(...ADMIN), controller.getPendingBuyers);
 router.get('/sellers/:id/documents', requireRole(...ADMIN), controller.sellerDocuments);
+router.get('/buyers/:id/documents', requireRole(...ADMIN), controller.buyerDocuments);
 router.patch('/sellers/:id/approve', requireRole(...ADMIN), controller.approveSeller);
 router.patch('/sellers/:id/reject', requireRole(...ADMIN), controller.rejectSeller);
 router.patch('/buyers/:id/approve', requireRole(...ADMIN), controller.approveBuyer);

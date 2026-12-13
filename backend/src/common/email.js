@@ -403,13 +403,18 @@ async function sendWelcomeEmail(email, { fullName, role, companyName }) {
 }
 
 /**
- * 3. Seller Verification Status Updates
+ * 3. Account Verification Status Updates (Seller & Buyer)
  */
-async function sendSellerStatusEmail(email, companyName, status, reason = null) {
+async function sendAccountStatusEmail(email, companyName, status, reason = null, roleLabel = 'seller') {
   const isApproved = status === 'APPROVED' || status === 'VERIFIED';
+  const noun = roleLabel === 'buyer' ? 'buyer' : 'seller';
+  const titleBadge = roleLabel === 'buyer' ? 'Verified Industrial Buyer' : 'Verified Chemical Supplier';
+  const approvedCapabilities = roleLabel === 'buyer'
+    ? 'browse live chemical catalog pricing, request spot RFQs, approve quotations, and place binding purchase orders.'
+    : 'publish physical inventory, attach specification documents, and respond to institutional RFQs.';
   const subject = isApproved
     ? `Congratulations! ${companyName} has been verified on ChemAxis`
-    : `Update regarding your seller application for ${companyName}`;
+    : `Update regarding your ${noun} application for ${companyName}`;
 
   return sendEmail({
     to: email,
@@ -421,13 +426,13 @@ async function sendSellerStatusEmail(email, companyName, status, reason = null) 
         <p style="color: #4a5666; font-size: 15px; line-height: 1.6;">
           ${
             isApproved
-              ? `Your corporate verification for <strong>${companyName}</strong> has been approved. Your seller workspace is now active with the <strong>Verified Chemical Supplier</strong> badge. You can now publish physical inventory, attach specification documents, and respond to institutional RFQs.`
-              : `Your seller verification application for <strong>${companyName}</strong> was not approved at this time.`
+              ? `Your corporate verification for <strong>${escapeHtml(companyName)}</strong> has been approved. Your ${noun} workspace is now active with the <strong>${titleBadge}</strong> badge. You can now ${approvedCapabilities}`
+              : `Your ${noun} verification application for <strong>${escapeHtml(companyName)}</strong> was not approved at this time.`
           }
         </p>
         ${
           reason
-            ? `<div style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 12px 16px; margin: 16px 0; color: #991b1b; font-size: 14px;"><strong>Reason from Compliance Team:</strong><br/>${reason}</div>
+            ? `<div style="background: #fef2f2; border-left: 4px solid #ef4444; padding: 12px 16px; margin: 16px 0; color: #991b1b; font-size: 14px;"><strong>Reason from Compliance Team:</strong><br/>${escapeHtml(reason)}</div>
                <p style="color: #4a5666; font-size: 14px;">You can log in to your dashboard to correct your business details or re-upload required certificates.</p>`
             : ''
         }
@@ -435,6 +440,10 @@ async function sendSellerStatusEmail(email, companyName, status, reason = null) 
     `,
     text: `Update for ${companyName}: Status is ${status}. ${reason ? 'Reason: ' + reason : ''}`,
   });
+}
+
+async function sendSellerStatusEmail(email, companyName, status, reason = null) {
+  return sendAccountStatusEmail(email, companyName, status, reason, 'seller');
 }
 
 /**
@@ -583,6 +592,7 @@ module.exports = {
   sendEmail,
   sendOtpEmail,
   sendWelcomeEmail,
+  sendAccountStatusEmail,
   sendSellerStatusEmail,
   sendSecurityAlertEmail,
   sendOrderNotificationEmail,

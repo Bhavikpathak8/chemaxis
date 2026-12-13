@@ -4,17 +4,77 @@ import { getSession } from './api.js';
 import { useToast } from './toast.jsx';
 
 // ---- validators: (value, allValues) => error message | null ----------------
+const GST_RE = /^(0[1-9]|[12]\d|3[0-8]|9[79])[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const PAN_RE = /^[A-Z]{5}\d{4}[A-Z]$/;
+const CIN_RE = /^([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{3}-\d{4})$/;
+const NAME_RE = /^[A-Za-z][A-Za-z\s.'-]{1,79}$/;
+
+export function normalizeIndianPhone(x) {
+  let s = String(x ?? '').replace(/[\s()-]/g, '');
+  if (s.startsWith('+91') && s.length === 13) s = s.slice(3);
+  else if (s.startsWith('91') && s.length === 12) s = s.slice(2);
+  else if (s.startsWith('0') && s.length === 11) s = s.slice(1);
+  return s;
+}
+
 export const v = {
   required: (label) => (x) => (x === undefined || x === null || String(x).trim() === '' ? `Enter ${label}` : null),
-  email: () => (x) => (!x || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(x) ? null : 'Enter a valid email address'),
-  minLen: (n, label = 'This field') => (x) => (!x || String(x).length >= n ? null : `${label} needs at least ${n} characters`),
+  email: () => (x) => (!x || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(x).trim()) ? null : 'Enter a valid email address'),
+  minLen: (n, label = 'This field') => (x) => (!x || String(x).trim().length >= n ? null : `${label} needs at least ${n} characters`),
   positive: (label) => (x) => (x === '' || x === undefined ? `Enter ${label}` : Number(x) > 0 ? null : `${label} must be more than 0`),
   atLeast: (min, label) => (x) => (x === '' || x === undefined || Number(x) >= min ? null : `${label} can't be less than ${min}`),
   atMost: (max, label) => (x) => (x === '' || x === undefined || Number(x) <= max ? null : `${label} can't be more than ${max}`),
-  // 15-character GSTIN: 2-digit state code, PAN (5 letters, 4 digits, letter), entity code, 'Z', check character.
-  gstin: () => (x) => (!x || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(x).toUpperCase()) ? null : 'GSTIN must be 15 characters, like 24AAAAA0000A1Z5'),
-  pincode: () => (x) => (!x || /^[1-9]\d{5}$/.test(x) ? null : 'Pincode must be 6 digits'),
-  phone: () => (x) => (!x || /^[6-9]\d{9}$/.test(String(x).replace(/\s/g, '')) ? null : 'Enter a 10-digit mobile number'),
+  personName: (label = 'Contact person name') => (x) => {
+    const s = String(x ?? '').trim();
+    if (!s) return null;
+    if (s.length < 2) return `${label} needs at least 2 characters`;
+    return NAME_RE.test(s) ? null : `${label} can only include letters, spaces, dots, hyphens, and apostrophes`;
+  },
+  companyName: () => (x) => {
+    const s = String(x ?? '').trim();
+    if (!s) return null;
+    if (s.length < 2) return 'Company name needs at least 2 characters';
+    return /[A-Za-z].*[A-Za-z]/.test(s) ? null : 'Company legal name must contain letters';
+  },
+  businessType: () => (x) => {
+    const s = String(x ?? '').trim();
+    if (!s) return null;
+    if (s.length < 2) return 'Business classification needs at least 2 characters';
+    return /[A-Za-z].*[A-Za-z]/.test(s) ? null : 'Enter a valid business classification';
+  },
+  cityState: (label) => (x) => {
+    const s = String(x ?? '').trim();
+    if (!s) return null;
+    if (s.length < 2) return `${label} needs at least 2 characters`;
+    return NAME_RE.test(s) ? null : `${label} must only contain letters and standard punctuation`;
+  },
+  // 15-character GSTIN: valid state code, PAN (5 letters, 4 digits, letter), entity code, 'Z', check character.
+  gstin: () => (x) => (!x || GST_RE.test(String(x).trim().toUpperCase()) ? null : 'GSTIN must be 15 valid uppercase characters, like 24AAAAA0000A1Z5'),
+  pan: () => (x) => (!x || PAN_RE.test(String(x).trim().toUpperCase()) ? null : 'PAN must be 10 characters, like ABCDE1234F'),
+  cin: () => (x) => (!x || CIN_RE.test(String(x).trim().toUpperCase()) ? null : 'Enter a valid 21-char CIN or LLPIN (e.g. AAA-1234)'),
+  pincode: () => (x) => (!x || /^[1-9]\d{5}$/.test(String(x).trim()) ? null : 'Pincode must be 6 digits (cannot start with 0)'),
+  phone: () => (x) => (!x || /^[6-9]\d{9}$/.test(normalizeIndianPhone(x)) ? null : 'Enter a valid 10-digit Indian mobile number starting with 6–9'),
+  url: () => (x) => {
+    const s = String(x ?? '').trim();
+    if (!s) return null;
+    try {
+      const u = new URL(s);
+      return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname.includes('.')
+        ? null
+        : 'Enter a valid URL starting with http:// or https://';
+    } catch {
+      return 'Enter a valid URL starting with http:// or https://';
+    }
+  },
+  strongPassword: () => (x) => {
+    const p = String(x ?? '');
+    if (p.length < 8) return 'Password must be at least 8 characters long';
+    if (!/[A-Z]/.test(p)) return 'Password must include at least one uppercase letter';
+    if (!/[a-z]/.test(p)) return 'Password must include at least one lowercase letter';
+    if (!/[0-9]/.test(p)) return 'Password must include at least one number';
+    if (!/[^A-Za-z0-9]/.test(p)) return 'Password must include at least one special symbol';
+    return null;
+  },
   cas: () => (x) => (!x || /^\d{2,7}-\d{2}-\d$/.test(String(x).trim()) ? null : 'CAS numbers look like 108-95-2'),
   futureDate: (label) => (x) => (!x || new Date(x) >= new Date(new Date().toDateString()) ? null : `${label} can't be in the past`),
 };

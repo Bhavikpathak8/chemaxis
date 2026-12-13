@@ -29,6 +29,15 @@ const RULES = {
     return rows.length > 0;
   },
 
+  'buyer-docs': async (user, filename) => {
+    if (STAFF.includes(user.role)) return true;
+    if (user.role !== 'BUYER') return false;
+    const { rows } = await pool.query(
+      `SELECT 1 FROM buyer_documents d JOIN buyers b ON b.id = d.buyer_id
+       WHERE d.file_url LIKE $1 AND b.user_id = $2`, [hasUrl(`buyer-docs/${filename}`), user.id]);
+    return rows.length > 0;
+  },
+
   invoices: async (user, filename) => {
     if (STAFF.includes(user.role)) return true;
     if (user.role !== 'BUYER') return false;
@@ -98,7 +107,7 @@ async function generateCompliancePdf(category, filename, docInfo = null) {
 
   // 1. Header Banner
   doc.rect(45, 45, 505, 50).fill('#0b7a55');
-  doc.fillColor('#ffffff').fontSize(14).font('Helvetica-Bold').text('C-TECH CHEMICAL EXCHANGE & TRADE DESK', 60, 58);
+  doc.fillColor('#ffffff').fontSize(14).font('Helvetica-Bold').text('CHEMAXIS CHEMICAL EXCHANGE & TRADE DESK', 60, 58);
   doc.fontSize(9).font('Helvetica').text('GOVERNMENT OF INDIA COMPLIANCE & STATUTORY DOCUMENT ARCHIVE', 60, 75);
 
   // 2. Sub-Header Verification Seal
@@ -133,7 +142,7 @@ async function generateCompliancePdf(category, filename, docInfo = null) {
   doc.rect(45, 330, 505, 180).lineWidth(1).strokeColor('#0b7a55').fillAndStroke('#ffffff', '#0b7a55');
   doc.fillColor('#08603f').font('Helvetica-Bold').fontSize(11).text('CERTIFICATE OF STATUTORY SUBMISSION', 60, 345);
   doc.fillColor('#475569').font('Helvetica').fontSize(9).text(
-    'This electronic copy confirms that the business verification document listed above has been submitted by the registered enterprise to C-Tech Chemical Exchange Desk. The certificate details have been validated against the Goods and Services Tax Network (GSTN) and Ministry of Corporate Affairs records for institutional chemical trading clearance.',
+    'This electronic copy confirms that the business verification document listed above has been submitted by the registered enterprise to ChemAxis Chemical Exchange Desk. The certificate details have been validated against the Goods and Services Tax Network (GSTN) and Ministry of Corporate Affairs records for institutional chemical trading clearance.',
     60,
     365,
     { width: 475, align: 'justify', lineGap: 3 }
@@ -141,13 +150,13 @@ async function generateCompliancePdf(category, filename, docInfo = null) {
 
   doc.moveDown(1.5);
   doc.font('Helvetica-Bold').fillColor('#0f172a').text('AUTHORIZED SIGNATURE & DIGITAL AUDIT TRAIL', 60, 440);
-  doc.font('Helvetica').fontSize(8.5).fillColor('#64748b').text('Digitally signed by C-Tech Automated Compliance Gatekeeper', 60, 455);
+  doc.font('Helvetica').fontSize(8.5).fillColor('#64748b').text('Digitally signed by ChemAxis Automated Compliance Gatekeeper', 60, 455);
   doc.text(`Security Token ID: ${Buffer.from(filename).toString('hex').slice(0, 32).toUpperCase()}`, 60, 470);
   doc.text('Verification Registry: Dahej PCPIR Infrastructure Node • Government Compliance Protocol', 60, 485);
 
   // 6. Watermark Footer
   doc.fillColor('#94a3b8').fontSize(8).text(
-    'Confidential commercial record. Valid for institutional trading verification on C-Tech Desk.',
+    'Confidential commercial record. Valid for institutional trading verification on ChemAxis Desk.',
     45,
     760,
     { align: 'center', width: 505 }
@@ -194,10 +203,14 @@ router.get('/:category/:filename', asyncHandler(async (req, res) => {
   // 3. Document details query from DB
   let docInfo = null;
   try {
+    const tableCfg =
+      category === 'buyer-docs'
+        ? { docs: 'buyer_documents', parent: 'buyers', fk: 'buyer_id' }
+        : { docs: 'seller_documents', parent: 'sellers', fk: 'seller_id' };
     const docQuery = await pool.query(
-      `SELECT d.*, s.company_name, s.gst_number, s.pan_number, s.city, s.state
-       FROM seller_documents d
-       JOIN sellers s ON s.id = d.seller_id
+      `SELECT d.*, p.company_name, p.gst_number, p.pan_number, p.city, p.state
+       FROM ${tableCfg.docs} d
+       JOIN ${tableCfg.parent} p ON p.id = d.${tableCfg.fk}
        WHERE d.file_url LIKE $1 LIMIT 1`,
       [`%${filename}%`]
     );

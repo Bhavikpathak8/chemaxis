@@ -1,73 +1,124 @@
 const { z } = require('zod');
+const {
+  optionalField,
+  emailField,
+  phoneField,
+  contactPersonField,
+  companyNameField,
+  businessTypeField,
+  gstinField,
+  panField,
+  cinField,
+  addressField,
+  cityField,
+  stateField,
+  pincodeField,
+  websiteField,
+  strongPasswordField,
+  validateGstPanMatch,
+} = require('../../utils/validators');
+
+const docItemSchema = z.object({
+  type: z.enum([
+    'GST_CERTIFICATE',
+    'COMPANY_LICENSE',
+    'PAN_CARD',
+    'ADDRESS_PROOF',
+    'FACTORY_LICENSE',
+    'OTHER',
+  ]),
+  fileUrl: z.string().min(1),
+  name: z.string().optional(),
+});
 
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8),
-  phone: z.string().optional(),
+  email: emailField,
+  password: strongPasswordField,
+  phone: optionalField(phoneField),
   role: z.enum(['SELLER', 'BUYER']).optional(),
-  fullName: z.string().optional(),
-  companyName: z.string().min(1),
-  businessType: z.string().optional(),
-  gstNumber: z.string().optional(),
-  panNumber: z.string().optional(),
-  cinNumber: z.string().optional(),
-  address: z.string().min(1),
-  city: z.string().min(1),
-  state: z.string().min(1),
-  pincode: z.string().min(1),
-  website: z.string().optional(),
+  fullName: optionalField(contactPersonField),
+  companyName: companyNameField,
+  businessType: optionalField(businessTypeField),
+  gstNumber: optionalField(gstinField),
+  panNumber: optionalField(panField),
+  cinNumber: optionalField(cinField),
+  address: addressField,
+  city: cityField,
+  state: stateField,
+  pincode: pincodeField,
+  website: optionalField(websiteField),
 });
 
-const buyerRegisterSchema = z.object({
-  fullName: z.string().min(2, 'Contact person full name is required'),
-  email: z.string().email('Invalid business email address'),
-  phone: z.string().min(10, 'Valid 10-digit mobile number required'),
-  companyName: z.string().min(2, 'Company legal name is required'),
-  businessType: z.string().min(2, 'Please select your business type'),
-  gstNumber: z.string().optional(),
-  panNumber: z.string().optional(),
-  address: z.string().min(3, 'Registered business address is required'),
-  city: z.string().min(2, 'City is required'),
-  state: z.string().min(2, 'State is required'),
-  pincode: z.string().min(6, 'Valid 6-digit postal pincode required'),
-  password: z.string().min(8, 'Password must be at least 8 characters with upper, lower, number and special char'),
-});
+const buyerRegisterSchema = z
+  .object({
+    fullName: optionalField(contactPersonField),
+    contactPerson: optionalField(contactPersonField),
+    email: emailField,
+    phone: phoneField,
+    companyName: companyNameField,
+    businessType: businessTypeField,
+    gstNumber: optionalField(gstinField),
+    panNumber: optionalField(panField),
+    cinNumber: optionalField(cinField),
+    address: addressField,
+    city: cityField,
+    state: stateField,
+    pincode: pincodeField,
+    website: optionalField(websiteField),
+    password: strongPasswordField,
+    documents: z.array(docItemSchema).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.contactPerson && !data.fullName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['fullName'],
+        message: 'Contact person full name is required',
+      });
+    }
+    validateGstPanMatch(data, ctx);
+  });
 
-const sellerRegisterSchema = z.object({
-  fullName: z.string().optional(),
-  contactPerson: z.string().optional(),
-  email: z.string().email('Invalid business email address'),
-  phone: z.string().min(10, 'Valid 10-digit mobile number required'),
-  companyName: z.string().min(2, 'Company legal name is required'),
-  businessType: z.string().min(2, 'Please select your business type'),
-  gstNumber: z.string().min(15, 'Valid 15-character GSTIN is required').max(15),
-  panNumber: z.string().optional(),
-  cinNumber: z.string().optional(),
-  address: z.string().min(3, 'Registered address / manufacturing plant address required'),
-  city: z.string().min(2, 'City is required'),
-  state: z.string().min(2, 'State is required'),
-  pincode: z.string().min(6, 'Valid 6-digit postal pincode required'),
-  website: z.string().optional(),
-  password: z.string().min(8, 'Password must be at least 8 characters with security complexity'),
-  documents: z.array(
-    z.object({
-      type: z.string(),
-      fileUrl: z.string(),
-      name: z.string().optional(),
-    }),
-  ).optional(),
-}).refine((d) => d.contactPerson || d.fullName, {
-  message: 'Contact person full name is required',
-});
+const sellerRegisterSchema = z
+  .object({
+    fullName: optionalField(contactPersonField),
+    contactPerson: optionalField(contactPersonField),
+    email: emailField,
+    phone: phoneField,
+    companyName: companyNameField,
+    businessType: businessTypeField,
+    gstNumber: gstinField,
+    panNumber: optionalField(panField),
+    cinNumber: optionalField(cinField),
+    address: addressField,
+    city: cityField,
+    state: stateField,
+    pincode: pincodeField,
+    website: optionalField(websiteField),
+    password: strongPasswordField,
+    documents: z.array(docItemSchema).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.contactPerson && !data.fullName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['contactPerson'],
+        message: 'Contact person full name is required',
+      });
+    }
+    validateGstPanMatch(data, ctx);
+  });
 
-const loginSchema = z.object({
-  email: z.string().optional(),
-  identifier: z.string().optional(),
-  password: z.string().min(1, 'Password is required'),
-  rememberMe: z.boolean().optional(),
-}).refine((d) => d.email || d.identifier, {
-  message: 'Email or mobile number is required',
-});
+const loginSchema = z
+  .object({
+    email: z.string().optional(),
+    identifier: z.string().optional(),
+    password: z.string().min(1, 'Password is required'),
+    rememberMe: z.boolean().optional(),
+  })
+  .refine((d) => d.email || d.identifier, {
+    message: 'Email or mobile number is required',
+  });
 
 const verify2FaLoginSchema = z.object({
   tempToken: z.string().min(1, 'Temporary 2FA token is required'),
@@ -80,33 +131,33 @@ const refreshSchema = z.object({
 });
 
 const forgotPasswordSchema = z.object({
-  email: z.string().min(1, 'Email or mobile number is required'),
+  email: z.string().trim().min(1, 'Email or mobile number is required'),
 });
 
 const sendOtpSchema = z.object({
-  identifier: z.string().min(1).optional(),
-  email: z.string().optional(),
-  phone: z.string().optional(),
+  identifier: z.string().trim().min(1).optional(),
+  email: z.string().trim().optional(),
+  phone: optionalField(phoneField),
   purpose: z.string().optional(),
 });
 
 const verifyOtpSchema = z.object({
-  identifier: z.string().min(1).optional(),
-  email: z.string().optional(),
-  otp: z.string().min(4).max(8),
+  identifier: z.string().trim().min(1).optional(),
+  email: z.string().trim().optional(),
+  otp: z.string().trim().min(4).max(8),
   purpose: z.string().optional(),
   consume: z.boolean().optional(),
 });
 
 const resetPasswordSchema = z.object({
-  email: z.string().min(1),
-  otp: z.string().min(4).max(8),
-  newPassword: z.string().min(8),
+  email: z.string().trim().min(1, 'Email or mobile number is required'),
+  otp: z.string().trim().min(4).max(8),
+  newPassword: strongPasswordField,
 });
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
-  newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+  newPassword: strongPasswordField,
 });
 
 const enable2FaSchema = z.object({

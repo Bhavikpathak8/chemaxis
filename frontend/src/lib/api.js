@@ -143,6 +143,7 @@ export const api = {
   registerBuyer: async (body) => parse(await send('/auth/register/buyer', { method: 'POST', body, auth: false })),
   registerSeller: async (body) => parse(await send('/auth/register/seller', { method: 'POST', body, auth: false })),
   resubmitSeller: async (body) => parse(await send('/sellers/me/resubmit', { method: 'POST', body })),
+  resubmitBuyer: async (body) => parse(await send('/buyers/me/resubmit', { method: 'POST', body })),
   forgotPassword: async (email) => parse(await send('/auth/forgot-password', { method: 'POST', body: { email }, auth: false })),
   resetPassword: async (email, otp, newPassword) => parse(await send('/auth/reset-password', { method: 'POST', body: { email, otp, newPassword }, auth: false })),
   sendOtp: async (identifier, purpose = 'EMAIL_VERIFY', phone = undefined) => parse(await send('/auth/send-otp', { method: 'POST', body: { identifier, email: identifier, ...(phone ? { phone } : {}), purpose }, auth: false })),
@@ -155,10 +156,10 @@ export const api = {
   getSessions: async () => parse(await send('/auth/sessions', { method: 'GET' })),
   revokeSession: async (id) => parse(await send(`/auth/sessions/${id}`, { method: 'DELETE' })),
   revokeOtherSessions: async () => parse(await send('/auth/sessions/revoke-others', { method: 'POST' })),
-  uploadDoc: async (file) => {
+  uploadDoc: async (file, kind = 'seller') => {
     const fd = new FormData();
     fd.append('file', file);
-    return parse(await send('/auth/upload-doc', { method: 'POST', form: fd, auth: false }));
+    return parse(await send(`/auth/upload-doc?kind=${encodeURIComponent(kind)}`, { method: 'POST', form: fd, auth: false }));
   },
 
   async blob(path) {

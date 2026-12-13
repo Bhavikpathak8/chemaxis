@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   RefreshCw,
   X,
@@ -7,12 +7,22 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
+import { v } from '../../lib/form.js';
 
-export default function ResubmitVerificationModal({ isOpen, onClose, profile, onResubmitted }) {
+export default function ResubmitVerificationModal({
+  isOpen,
+  onClose,
+  profile,
+  onResubmitted,
+  kind = 'seller',
+}) {
+  const isSeller = kind === 'seller';
   const [formData, setFormData] = useState({
     companyName: profile?.company_name || '',
     contactPerson: profile?.contact_person || '',
-    businessType: profile?.business_type || 'Primary Synthesis Chemical Manufacturer',
+    businessType:
+      profile?.business_type ||
+      (isSeller ? 'Primary Synthesis Chemical Manufacturer' : 'Pharmaceutical & API Synthesis'),
     gstNumber: profile?.gst_number || '',
     panNumber: profile?.pan_number || '',
     cinNumber: profile?.cin_number || '',
@@ -27,17 +37,78 @@ export default function ResubmitVerificationModal({ isOpen, onClose, profile, on
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen || !profile) return;
+    setFormData({
+      companyName: profile.company_name || '',
+      contactPerson: profile.contact_person || '',
+      businessType:
+        profile.business_type ||
+        (isSeller ? 'Primary Synthesis Chemical Manufacturer' : 'Pharmaceutical & API Synthesis'),
+      gstNumber: profile.gst_number || '',
+      panNumber: profile.pan_number || '',
+      cinNumber: profile.cin_number || '',
+      address: profile.address || '',
+      city: profile.city || '',
+      state: profile.state || '',
+      pincode: profile.pincode || '',
+      website: profile.website || '',
+    });
+    setError(null);
+    setSuccess(false);
+  }, [isOpen, profile, isSeller]);
+
   if (!isOpen) return null;
 
-  const handleChange = (f, v) => setFormData((p) => ({ ...p, [f]: v }));
+  const handleChange = (f, val) => setFormData((p) => ({ ...p, [f]: val }));
+
+  const validateBeforeSubmit = () => {
+    const checks = [
+      v.required('company legal name')(formData.companyName) || v.companyName()(formData.companyName),
+      v.required('contact person full name')(formData.contactPerson) || v.personName()(formData.contactPerson),
+      v.required('business classification')(formData.businessType) || v.businessType()(formData.businessType),
+      isSeller ? v.required('15-character GSTIN')(formData.gstNumber) || v.gstin()(formData.gstNumber) : v.gstin()(formData.gstNumber),
+      v.pan()(formData.panNumber),
+      v.cin()(formData.cinNumber),
+      v.required('registered address')(formData.address) || v.minLen(5, 'Registered address')(formData.address),
+      v.required('city')(formData.city) || v.cityState('City')(formData.city),
+      v.required('state')(formData.state) || v.cityState('State')(formData.state),
+      v.required('6-digit pincode')(formData.pincode) || v.pincode()(formData.pincode),
+      v.url()(formData.website),
+    ];
+    return checks.find(Boolean) || null;
+  };
 
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
+    const validationErr = validateBeforeSubmit();
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+
     setError(null);
     setLoading(true);
 
     try {
-      await api.resubmitSeller(formData);
+      const payload = {
+        companyName: formData.companyName.trim(),
+        contactPerson: formData.contactPerson.trim(),
+        businessType: formData.businessType.trim(),
+        gstNumber: formData.gstNumber.trim().toUpperCase() || undefined,
+        panNumber: formData.panNumber.trim().toUpperCase(),
+        cinNumber: formData.cinNumber.trim().toUpperCase(),
+        address: formData.address.trim(),
+        city: formData.city.trim(),
+        state: formData.state.trim(),
+        pincode: formData.pincode.trim(),
+        website: formData.website.trim(),
+      };
+      if (isSeller) {
+        await api.resubmitSeller(payload);
+      } else {
+        await api.resubmitBuyer(payload);
+      }
       setSuccess(true);
       if (onResubmitted) onResubmitted();
       setTimeout(() => {
@@ -56,6 +127,7 @@ export default function ResubmitVerificationModal({ isOpen, onClose, profile, on
       <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-[#e2e8e5] text-xs text-[#1b2433] max-h-[90vh] overflow-y-auto">
         <button
           onClick={onClose}
+          aria-label="Close dialog"
           className="absolute right-4 top-4 text-[#65717f] hover:text-[#0f172a]"
         >
           <X size={18} />
@@ -80,7 +152,7 @@ export default function ResubmitVerificationModal({ isOpen, onClose, profile, on
 
         {error && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2">
-            <AlertCircle size={15} />
+            <AlertCircle size={15} className="shrink-0" />
             <span>{error}</span>
           </div>
         )}
@@ -92,7 +164,7 @@ export default function ResubmitVerificationModal({ isOpen, onClose, profile, on
             <p className="text-xs text-[#65717f]">Your status is now Under Review. Compliance will re-audit your submission.</p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
             <div>
               <label className="block font-bold text-[#0f172a] mb-1">Company Legal Name *</label>
               <input
@@ -116,13 +188,62 @@ export default function ResubmitVerificationModal({ isOpen, onClose, profile, on
                 />
               </div>
               <div>
-                <label className="block font-bold text-[#0f172a] mb-1">GSTIN *</label>
+                <label className="block font-bold text-[#0f172a] mb-1">Business Classification *</label>
                 <input
                   type="text"
                   required
+                  value={formData.businessType}
+                  onChange={(e) => handleChange('businessType', e.target.value)}
+                  className="h-9 w-full rounded-xl border border-[#d0ded7] px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-bold text-[#0f172a] mb-1">
+                  GSTIN {isSeller ? '*' : '(Optional)'}
+                </label>
+                <input
+                  type="text"
+                  required={isSeller}
+                  maxLength={15}
                   value={formData.gstNumber}
                   onChange={(e) => handleChange('gstNumber', e.target.value.toUpperCase())}
                   className="h-9 w-full rounded-xl border border-[#d0ded7] px-3 text-xs font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#0f172a] mb-1">Company PAN</label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={formData.panNumber}
+                  onChange={(e) => handleChange('panNumber', e.target.value.toUpperCase())}
+                  className="h-9 w-full rounded-xl border border-[#d0ded7] px-3 text-xs font-mono uppercase"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-bold text-[#0f172a] mb-1">CIN / LLPIN</label>
+                <input
+                  type="text"
+                  maxLength={21}
+                  value={formData.cinNumber}
+                  onChange={(e) => handleChange('cinNumber', e.target.value.toUpperCase())}
+                  className="h-9 w-full rounded-xl border border-[#d0ded7] px-3 text-xs font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-[#0f172a] mb-1">Website</label>
+                <input
+                  type="url"
+                  value={formData.website}
+                  onChange={(e) => handleChange('website', e.target.value)}
+                  placeholder="https://..."
+                  className="h-9 w-full rounded-xl border border-[#d0ded7] px-3 text-xs"
                 />
               </div>
             </div>
@@ -164,6 +285,7 @@ export default function ResubmitVerificationModal({ isOpen, onClose, profile, on
                 <input
                   type="text"
                   required
+                  maxLength={6}
                   value={formData.pincode}
                   onChange={(e) => handleChange('pincode', e.target.value)}
                   className="h-9 w-full rounded-xl border border-[#d0ded7] px-3 text-xs font-mono"

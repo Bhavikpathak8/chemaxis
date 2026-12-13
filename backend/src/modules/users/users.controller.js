@@ -62,6 +62,7 @@ const list = asyncHandler(async (req, res) => res.json(await usersService.listUs
 const listSellers = asyncHandler(async (req, res) => res.json(await usersService.listSellers(req.query.status)));
 const listBuyers = asyncHandler(async (req, res) => res.json(await usersService.listBuyers(req.query.status)));
 const sellerDocuments = asyncHandler(async (req, res) => res.json(await usersService.sellerDocuments(req.params.id)));
+const buyerDocuments = asyncHandler(async (req, res) => res.json(await usersService.buyerDocuments(req.params.id)));
 
 const gstVerify = (kind) => asyncHandler(async (req, res) => {
   const result = await usersService.setGstVerified(kind, req.params.id, req.body.verified);
@@ -88,6 +89,7 @@ module.exports = {
   listSellers,
   listBuyers,
   sellerDocuments,
+  buyerDocuments,
   gstVerify,
   createStaff,
 };

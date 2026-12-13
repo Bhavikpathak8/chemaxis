@@ -26,7 +26,9 @@ const uploadDocument = asyncHandler(async (req, res) => {
     throw new BadRequestError(`type query param must be one of: ${allowed.join(', ')}`);
   }
   const fileUrl = fileUrlFor('seller-docs', req.file.filename);
-  res.status(201).json(await sellersService.attachCompanyDocument(req.user.id, type, fileUrl));
+  res
+    .status(201)
+    .json(await sellersService.attachCompanyDocument(req.user.id, type, fileUrl, req.file.originalname));
 });
 
 const resubmitVerification = asyncHandler(async (req, res) => {

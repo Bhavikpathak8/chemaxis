@@ -1,18 +1,35 @@
 const { z } = require('zod');
+const {
+  optionalField,
+  companyNameField,
+  contactPersonField,
+  businessTypeField,
+  gstinField,
+  panField,
+  cinField,
+  addressField,
+  cityField,
+  stateField,
+  pincodeField,
+  websiteField,
+} = require('../../utils/validators');
 
-// GST number is intentionally not editable here — changing it should go
-// through re-verification, not a casual profile edit.
+// GST number stays read-only on casual profile edits (changed via resubmission when rejected).
 const updateSellerProfileSchema = z.object({
-  companyName: z.string().min(1).optional(),
-  contactPerson: z.string().min(1).optional(),
-  businessType: z.string().min(1).optional(),
-  panNumber: z.string().optional(),
-  cinNumber: z.string().optional(),
-  website: z.string().optional(),
-  address: z.string().min(1).optional(),
-  city: z.string().min(1).optional(),
-  state: z.string().min(1).optional(),
-  pincode: z.string().min(1).optional(),
+  companyName: optionalField(companyNameField),
+  contactPerson: optionalField(contactPersonField),
+  businessType: optionalField(businessTypeField),
+  panNumber: optionalField(panField, { emptyToNull: true }),
+  cinNumber: optionalField(cinField, { emptyToNull: true }),
+  website: optionalField(websiteField, { emptyToNull: true }),
+  address: optionalField(addressField),
+  city: optionalField(cityField),
+  state: optionalField(stateField),
+  pincode: optionalField(pincodeField),
 });
 
-module.exports = { updateSellerProfileSchema };
+const resubmitSellerSchema = updateSellerProfileSchema.extend({
+  gstNumber: optionalField(gstinField),
+});
+
+module.exports = { updateSellerProfileSchema, resubmitSellerSchema };
