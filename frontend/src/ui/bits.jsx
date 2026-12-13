@@ -29,7 +29,7 @@ const MARKS = {
   idle: { fill: 'var(--color-ink-3)', hollow: true },
 };
 export function StatusMark({ status, label, tone }) {
-  const m = MARKS[tone ?? toneOf(status)];
+  const m = MARKS[tone ?? toneOf(status)] ?? MARKS.idle;
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-ink">
       <i

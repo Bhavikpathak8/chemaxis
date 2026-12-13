@@ -384,7 +384,7 @@ const FEATURED_PRODUCTS = [
     hazard: 'Class 6.1 (Toxic / Corrosive)',
     packaging: 'Dedicated SS316 Road Tankers / MS Drums',
     origin: 'Dahej PCPIR Hub',
-    image: 'https://images.unsplash.com/photo-1603555501671-8f96b3fce8b4?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80',
     tag: 'Bulk Petrochemical',
   },
   {
@@ -449,7 +449,7 @@ const FEATURED_PRODUCTS = [
     hazard: 'Class 3 (Flammable Liquid)',
     packaging: 'Calibrated Road Tankers',
     origin: 'Dahej Petrochem Port',
-    image: 'https://images.unsplash.com/photo-1581093458791-9f3c3900df4b?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1614935151651-0bea6508db6b?auto=format&fit=crop&w=800&q=80',
     tag: 'Aromatic Hydrocarbon',
   },
 ];
@@ -482,7 +482,7 @@ const INDUSTRIES = [
     icon: FlaskConical,
     desc: 'Industrial neutralizing agents, coagulants, and chlor-alkali disinfectants for zero-liquid discharge setups.',
     chemicals: 'Caustic Soda 48%, Alum, Sulfuric Acid',
-    image: 'https://images.unsplash.com/photo-1541888946425-d0fbb186f5f7?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1579154204601-01588f351e67?auto=format&fit=crop&w=800&q=80',
   },
   {
     title: 'Paints, Inks & Coatings',
@@ -594,7 +594,7 @@ const SEARCHABLE_CHEMICALS = [
     origin: 'Dahej PCPIR Hub',
     hazard: 'Class 6.1 (Toxic / Corrosive)',
     application: 'Phenolic resins, bisphenol-A, polycarbonates, pharmaceuticals & agrochemicals.',
-    image: 'https://images.unsplash.com/photo-1603555501671-8f96b3fce8b4?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80',
   },
   {
     name: 'Acetone',
@@ -650,7 +650,7 @@ const SEARCHABLE_CHEMICALS = [
     origin: 'Dahej Petrochem Port',
     hazard: 'Class 3 (Flammable Liquid)',
     application: 'Industrial thinners, adhesives, polyurethane foam synthesis, chemical intermediates.',
-    image: 'https://images.unsplash.com/photo-1581093458791-9f3c3900df4b?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1614935151651-0bea6508db6b?auto=format&fit=crop&w=800&q=80',
   },
   {
     name: 'Ethyl Acetate',
@@ -678,7 +678,7 @@ const SEARCHABLE_CHEMICALS = [
     origin: 'Bharuch Hub',
     hazard: 'Class 8 (Corrosive)',
     application: 'PTA synthesis, vinyl acetate monomer, textile dyeing, esterification.',
-    image: 'https://images.unsplash.com/photo-1603555501671-8f96b3fce8b4?auto=format&fit=crop&w=800&q=80',
+    image: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80',
   },
 ];
 

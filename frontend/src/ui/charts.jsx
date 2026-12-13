@@ -122,8 +122,8 @@ export function RankBars({ rows, nameKey, valueKey, fmt = inr, color = SERIES.bl
   const max = Math.max(...rows.map((r) => Number(r[valueKey])), 1);
   return (
     <ol className="space-y-2.5">
-      {rows.map((r) => (
-        <li key={r[nameKey]} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 sm:grid-cols-[minmax(0,12rem)_1fr_auto]">
+      {rows.map((r, i) => (
+        <li key={r.id ?? `${r[nameKey]}-${i}`} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 sm:grid-cols-[minmax(0,12rem)_1fr_auto]">
           <span className="truncate text-[13.5px] text-ink" title={r[nameKey]}>{r[nameKey]}</span>
           <span className="block h-2.5 rounded-r-[4px] rounded-l-none bg-paper" aria-hidden>
             <span className="block h-full rounded-r-[4px]" style={{ width: `${(Number(r[valueKey]) / max) * 100}%`, background: color }} />

@@ -146,9 +146,9 @@ export function DataTable({
               </tr>
             </thead>
             <tbody>
-              {slice.map((r) => (
+              {slice.map((r, idx) => (
                 <tr
-                  key={rowKey(r)}
+                  key={rowKey(r) ?? `${page}-${idx}`}
                   className={onRowClick ? 'is-click' : ''}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={onRowClick ? () => onRowClick(r) : undefined}

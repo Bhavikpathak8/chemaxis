@@ -310,7 +310,7 @@ async function chemicalDetailForAdmin(chemicalId) {
   if (rows.length === 0) throw new NotFoundError('Chemical not found');
 
   const history = (await pool.query(
-    `SELECT po.id AS purchase_order_id, po.po_number, po.status, po.created_at, b.company_name AS buyer_company_name,
+    `SELECT poi.id, po.id AS purchase_order_id, po.po_number, po.status, po.created_at, b.company_name AS buyer_company_name,
             poi.quantity, poi.unit, poi.seller_price_per_unit, poi.buyer_price_per_unit,
             (poi.buyer_price_per_unit - poi.seller_price_per_unit) * poi.quantity AS gross_margin
      FROM purchase_order_items poi

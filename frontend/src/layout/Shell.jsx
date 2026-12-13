@@ -10,7 +10,7 @@ import { useFetch } from '../lib/useFetch.js';
 
 import ChemAxisLogo from '../components/ui/ChemAxisLogo.jsx';
 
-function Wordmark({ label }) {
+function Wordmark() {
   return (
     <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
       <ChemAxisLogo theme="dark" variant="full" size={28} />
@@ -213,7 +213,7 @@ export default function Shell() {
   return (
     <div className="min-h-screen md:grid md:grid-cols-[236px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-screen flex-col bg-slate-deep dark-scrollbar md:flex">
-        <Wordmark label={portal.label} />
+        <Wordmark />
         <NavList portal={portal} role={user.role} badges={badges} />
         <div className="border-t border-white/10 p-3">
           <div className="truncate px-1 text-[13px] text-white">{company ?? user.email}</div>
@@ -226,7 +226,7 @@ export default function Shell() {
         <div className="fixed inset-0 z-[65] md:hidden">
           <div className="anim-scrim absolute inset-0 bg-slate-deep/50" onClick={() => setDrawer(false)} aria-hidden />
           <aside className="anim-panel absolute left-0 top-0 flex h-full w-[272px] max-w-[85vw] flex-col bg-slate-deep dark-scrollbar" style={{ animationName: 'none' }}>
-            <div className="flex items-start justify-between pr-2"><Wordmark label={portal.label} /><button onClick={() => setDrawer(false)} aria-label="Close menu" className="mt-4 rounded p-1.5 text-slate-soft hover:bg-white/10"><X size={18} /></button></div>
+            <div className="flex items-start justify-between pr-2"><Wordmark /><button onClick={() => setDrawer(false)} aria-label="Close menu" className="mt-4 rounded p-1.5 text-slate-soft hover:bg-white/10"><X size={18} /></button></div>
             <NavList portal={portal} role={user.role} badges={badges} onNavigate={() => setDrawer(false)} />
             <div className="border-t border-white/10 p-3"><button onClick={doLogout} className="flex w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-[13px] text-slate-soft hover:bg-white/[0.06]"><LogOut size={15} /> Sign out</button></div>
           </aside>

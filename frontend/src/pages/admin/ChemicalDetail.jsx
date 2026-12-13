@@ -73,7 +73,7 @@ export default function ChemicalDetail() {
                   <div>
                     <h2 className="mb-2 text-[14.5px]">Purchase history</h2>
                     <DataTable
-                      search={false} dense exportName={`${c.name}-purchases`} rows={purchaseHistory}
+                      search={false} dense exportName={`${c.name}-purchases`} rows={purchaseHistory} rowKey={(r) => r.id ?? r.purchase_order_id}
                       columns={[
                         { key: 'po', label: 'Order', value: (r) => r.po_number, render: (r) => <span className="fig">{r.po_number}</span> },
                         { key: 'buyer', label: 'Buyer', value: (r) => r.buyer_company_name },
