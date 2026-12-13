@@ -223,6 +223,20 @@ export function OtpCountdownBar({
   );
 }
 
+export function formatOtpChannelHint(channels, defaultHint = 'Enter the 6-digit verification code sent to your registered email inbox.') {
+  if (!channels) return defaultHint;
+  if (channels.emailConfigured && channels.smsConfigured) {
+    return 'Enter the 6-digit verification code sent to both your email inbox and mobile SMS.';
+  }
+  if (channels.emailConfigured) {
+    return 'Enter the 6-digit verification code sent to your email inbox.';
+  }
+  if (channels.smsConfigured) {
+    return 'Enter the 6-digit verification code sent via SMS to your mobile number.';
+  }
+  return defaultHint;
+}
+
 export function DemoOtpBanner({
   code,
   label = 'Verification Code',

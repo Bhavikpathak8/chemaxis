@@ -23,6 +23,7 @@ import {
   OtpInput,
   OtpCountdownBar,
   DemoOtpBanner,
+  formatOtpChannelHint,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 const GST_STATE_MAP = {
@@ -84,6 +85,7 @@ export default function RegisterSeller() {
   // Verification state
   const [otp, setOtp] = useState('');
   const [demoOtp, setDemoOtp] = useState(null);
+  const [otpChannels, setOtpChannels] = useState(null);
   const [otpSentEmail, setOtpSentEmail] = useState('');
   const [otpResetKey, setOtpResetKey] = useState(0);
   const [resendingOtp, setResendingOtp] = useState(false);
@@ -209,8 +211,9 @@ export default function RegisterSeller() {
 
     setLoading(true);
     try {
-      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
+      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY', formData.phone.trim());
       setDemoOtp(res?.debugOtp || null);
+      setOtpChannels(res?.channels || null);
       setOtpSentEmail(cleanEmail);
       setOtp('');
       setOtpResetKey((k) => k + 1);
@@ -226,8 +229,9 @@ export default function RegisterSeller() {
     setError(null);
     setResendingOtp(true);
     try {
-      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
+      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY', formData.phone.trim());
       setDemoOtp(res?.debugOtp || null);
+      setOtpChannels(res?.channels || null);
       setOtpSentEmail(formData.email.trim().toLowerCase());
       setOtp('');
       setOtpResetKey((k) => k + 1);
@@ -705,7 +709,8 @@ export default function RegisterSeller() {
               <span>Verify Corporate Contact</span>
             </div>
             <p className="text-[#4a5666] leading-relaxed">
-              We sent a 6-digit confirmation security code to <strong className="text-[#0f172a]">{formData.email}</strong>. Enter the code to submit your supplier dossier.
+              We sent a 6-digit confirmation security code to <strong className="text-[#0f172a]">{formData.email}</strong>
+              {formData.phone ? <span> and mobile <strong className="text-[#0f172a]">{formData.phone}</strong></span> : null}. Enter the code to submit your supplier dossier.
             </p>
           </div>
 
@@ -728,7 +733,7 @@ export default function RegisterSeller() {
               label="Verification Code"
               buttonLabel="Auto-Fill"
               onFill={setOtp}
-              emptyHint="Enter the 6-digit confirmation code sent to your email."
+              emptyHint={formatOtpChannelHint(otpChannels, 'Enter the 6-digit confirmation code sent to your email.')}
             />
           </div>
 

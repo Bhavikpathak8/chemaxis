@@ -22,6 +22,7 @@ import {
   OtpInput,
   OtpCountdownBar,
   DemoOtpBanner,
+  formatOtpChannelHint,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 const GST_STATE_MAP = {
@@ -73,6 +74,7 @@ export default function Register() {
   const [step, setStep] = useState(1); // 1: Form details, 2: Dual OTP Verification, 3: Success
   const [emailOtp, setEmailOtp] = useState('');
   const [demoEmailOtp, setDemoEmailOtp] = useState(null);
+  const [otpChannels, setOtpChannels] = useState(null);
   const [otpSentEmail, setOtpSentEmail] = useState('');
   const [otpResetKey, setOtpResetKey] = useState(0);
   const [resendingOtp, setResendingOtp] = useState(false);
@@ -162,9 +164,10 @@ export default function Register() {
     setLoading(true);
 
     try {
-      // Trigger Email OTP from backend
-      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
+      // Trigger dual Email + Mobile SMS OTP dispatch from backend
+      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY', formData.phone.trim());
       setDemoEmailOtp(res?.debugOtp || null);
+      setOtpChannels(res?.channels || null);
       setOtpSentEmail(cleanEmail);
       setEmailOtp('');
       setOtpResetKey((k) => k + 1);
@@ -180,8 +183,9 @@ export default function Register() {
     setError(null);
     setResendingOtp(true);
     try {
-      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY');
+      const res = await api.sendOtp(formData.email.trim(), 'EMAIL_VERIFY', formData.phone.trim());
       setDemoEmailOtp(res?.debugOtp || null);
+      setOtpChannels(res?.channels || null);
       setOtpSentEmail(formData.email.trim().toLowerCase());
       setEmailOtp('');
       setOtpResetKey((k) => k + 1);
@@ -538,7 +542,13 @@ export default function Register() {
               <span>Two-Way Corporate Contact Verification</span>
             </div>
             <p className="text-[#4a5666] leading-relaxed">
-              We dispatched a 6-digit verification code to your email <strong className="text-[#0f172a]">{formData.email}</strong> and mobile SMS <strong className="text-[#0f172a]">{formData.phone}</strong>.
+              {otpChannels?.smsConfigured && otpChannels?.emailConfigured ? (
+                <>We dispatched a 6-digit verification code to your email <strong className="text-[#0f172a]">{formData.email}</strong> and mobile SMS <strong className="text-[#0f172a]">{formData.phone}</strong>.</>
+              ) : otpChannels?.smsConfigured ? (
+                <>We dispatched a 6-digit verification code via SMS to <strong className="text-[#0f172a]">{formData.phone}</strong>.</>
+              ) : (
+                <>We generated a 6-digit verification code for your email <strong className="text-[#0f172a]">{formData.email}</strong>{formData.phone ? <> and mobile <strong className="text-[#0f172a]">{formData.phone}</strong></> : null}.</>
+              )}
             </p>
           </div>
 
@@ -561,7 +571,7 @@ export default function Register() {
               label="Verification Code"
               buttonLabel="Auto-Fill"
               onFill={setEmailOtp}
-              emptyHint="Enter the 6-digit verification code sent to your email."
+              emptyHint={formatOtpChannelHint(otpChannels, 'Enter the 6-digit verification code sent to your email inbox.')}
             />
           </div>
 

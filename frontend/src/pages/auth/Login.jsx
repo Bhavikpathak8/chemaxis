@@ -20,6 +20,7 @@ import {
   DemoOtpBanner,
   ForgotPasswordModal,
   OtpInput,
+  formatOtpChannelHint,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 const DEMO_ACCOUNTS = [
@@ -128,10 +129,10 @@ export default function Login() {
     if (resendCooldown > 0 || !twoFactorData?.email) return;
     setError(null);
     try {
-      const res = await api.sendOtp(twoFactorData.email, 'LOGIN_2FA');
-      setTwoFactorData((prev) => (prev ? { ...prev, debugOtp: res?.debugOtp || prev.debugOtp } : prev));
+      const res = await api.sendOtp(twoFactorData.email, 'LOGIN_2FA', twoFactorData.phone || undefined);
+      setTwoFactorData((prev) => (prev ? { ...prev, debugOtp: res?.debugOtp || prev.debugOtp, channels: res?.channels || prev.channels } : prev));
       setResendCooldown(60);
-      setSuccessMsg(`A new verification code has been sent to ${twoFactorData.email}`);
+      setSuccessMsg(`A new verification code has been sent to ${twoFactorData.email}${twoFactorData.phone ? ` / ${twoFactorData.phone}` : ''}`);
     } catch (err) {
       setError(err.message);
     }
@@ -209,7 +210,7 @@ export default function Login() {
                   emptyHint={
                     twoFactorData.twoFactorEnabled
                       ? 'Enter the 6-digit code from your authenticator app, or click Send Email OTP above.'
-                      : 'Enter the 6-digit verification code sent to your email.'
+                      : formatOtpChannelHint(twoFactorData.channels, 'Enter the 6-digit verification code sent to your email.')
                   }
                 />
               </div>

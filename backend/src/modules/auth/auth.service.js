@@ -83,8 +83,9 @@ function issueTokens(user, sessionId = null) {
 // ---------------------------------------------------------------------------
 // 2. OTP Verification (Email & Mobile)
 // ---------------------------------------------------------------------------
-async function sendOtp(identifier, purpose = 'EMAIL_VERIFY') {
+async function sendOtp(identifier, purpose = 'EMAIL_VERIFY', options = {}) {
   const cleanIdentifier = identifier.toLowerCase().trim();
+  const cleanPhone = options?.phone ? String(options.phone).trim() : '';
 
   // Cooldown check: 60 seconds between resends for the same identifier & purpose
   const { rows: recentOtps } = await pool.query(
@@ -113,32 +114,54 @@ async function sendOtp(identifier, purpose = 'EMAIL_VERIFY') {
     [cleanIdentifier, otpHash, purpose],
   );
 
-  // Dispatch OTP: Email or SMS based on identifier format
-  let dispatchResult = null;
-  if (cleanIdentifier.includes('@')) {
-    dispatchResult = await sendOtpEmail(cleanIdentifier, otp, purpose).catch((err) => {
-      console.warn('Failed to send OTP email:', err.message);
-      return { success: false, error: err.message };
-    });
-  } else {
-    // Mobile phone number OTP dispatch
-    const norm = normalizePhone(cleanIdentifier);
-    dispatchResult = await sendOtpSms(norm.valid ? norm.e164 : cleanIdentifier, otp, purpose).catch((err) => {
-      console.warn('Failed to send OTP SMS:', err.message);
-      return { success: false, error: err.message };
-    });
+  // Dispatch OTP via Email and/or Mobile SMS in parallel when both contacts exist
+  const isEmailTarget = cleanIdentifier.includes('@');
+  const smsTarget = isEmailTarget ? cleanPhone : cleanIdentifier;
+
+  const [emailResult, smsResult] = await Promise.all([
+    isEmailTarget
+      ? sendOtpEmail(cleanIdentifier, otp, purpose).catch((err) => {
+          console.warn('Failed to send OTP email:', err.message);
+          return { success: false, configured: false, error: err.message };
+        })
+      : Promise.resolve(null),
+    smsTarget
+      ? (() => {
+          const norm = normalizePhone(smsTarget);
+          return sendOtpSms(norm.valid ? norm.e164 : smsTarget, otp, purpose).catch((err) => {
+            console.warn('Failed to send OTP SMS:', err.message);
+            return { success: false, configured: false, error: err.message };
+          });
+        })()
+      : Promise.resolve(null),
+  ]);
+
+  const emailConfigured = Boolean(emailResult?.configured && emailResult?.success);
+  const smsConfigured = Boolean(smsResult?.configured && smsResult?.success);
+  const liveDelivered = emailConfigured || smsConfigured;
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  let deliveredSummary = `A 6-digit verification code has been generated for ${identifier}.`;
+  if (emailConfigured && smsConfigured) {
+    deliveredSummary = `A 6-digit verification code has been sent to ${cleanIdentifier} and SMS ${smsTarget}.`;
+  } else if (emailConfigured) {
+    deliveredSummary = `A 6-digit verification security code has been sent to ${cleanIdentifier}.`;
+  } else if (smsConfigured) {
+    deliveredSummary = `A 6-digit verification code has been sent via SMS to ${smsTarget}.`;
   }
 
-  const isProduction = process.env.NODE_ENV === 'production';
-  const liveDelivered = Boolean(dispatchResult?.configured && dispatchResult?.success);
   return {
     success: true,
-    message: liveDelivered
-      ? `A 6-digit verification security code has been sent to ${identifier}`
-      : `A 6-digit verification code has been generated for ${identifier}.`,
+    message: deliveredSummary,
     expiresIn: 300,
-    delivery: dispatchResult?.provider || 'dispatched',
+    delivery: emailResult?.provider || smsResult?.provider || 'dispatched',
     deliveryConfigured: liveDelivered,
+    channels: {
+      email: emailResult?.provider || 'skipped',
+      emailConfigured,
+      sms: smsResult?.provider || 'skipped',
+      smsConfigured,
+    },
     ...(!isProduction || !liveDelivered ? { debugOtp: otp } : {}),
   };
 }
@@ -448,10 +471,10 @@ async function login(identifier, password, ipAddress = null, userAgent = null) {
   if (require2Fa) {
     const tempToken = signTemp2FaToken({ sub: user.id, email: user.email, role: user.role });
 
-    // If admin has not set up TOTP yet, trigger an Email OTP fallback automatically
+    // If admin has not set up TOTP yet, trigger an Email/SMS OTP fallback automatically
     let otpResult = null;
     if (!user.two_factor_enabled) {
-      otpResult = await sendOtp(user.email, 'LOGIN_2FA').catch(() => null);
+      otpResult = await sendOtp(user.email, 'LOGIN_2FA', { phone: user.phone }).catch(() => null);
     }
 
     return {
@@ -461,6 +484,7 @@ async function login(identifier, password, ipAddress = null, userAgent = null) {
       phone: user.phone,
       twoFactorEnabled: user.two_factor_enabled,
       isAdmin,
+      ...(otpResult?.channels ? { channels: otpResult.channels } : {}),
       ...(otpResult?.debugOtp ? { debugOtp: otpResult.debugOtp } : {}),
     };
   }
@@ -609,7 +633,7 @@ async function disable2Fa(userId, currentPassword) {
 async function forgotPassword(identifier) {
   const cleanIdentifier = identifier.toLowerCase().trim();
   const { rows } = await pool.query(
-    'SELECT id, email FROM users WHERE LOWER(email) = $1 OR phone = $1',
+    'SELECT id, email, phone FROM users WHERE LOWER(email) = $1 OR phone = $1',
     [cleanIdentifier],
   );
 
@@ -622,7 +646,7 @@ async function forgotPassword(identifier) {
   }
 
   const user = rows[0];
-  return sendOtp(user.email, 'RESET_PASSWORD');
+  return sendOtp(user.email, 'RESET_PASSWORD', { phone: user.phone });
 }
 
 async function resetPassword(identifier, otp, newPassword) {

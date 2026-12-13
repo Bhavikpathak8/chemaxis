@@ -15,6 +15,7 @@ import {
   OtpInput,
   OtpCountdownBar,
   DemoOtpBanner,
+  formatOtpChannelHint,
 } from '../../components/auth/SecurityWidgets.jsx';
 
 export default function ResetPasswordPage() {
@@ -32,6 +33,7 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState(null);
   const [otpResetKey, setOtpResetKey] = useState(0);
   const [demoOtp, setDemoOtp] = useState(null);
+  const [otpChannels, setOtpChannels] = useState(null);
 
   const handleRequestOtp = async (e) => {
     if (e) e.preventDefault();
@@ -45,6 +47,7 @@ export default function ResetPasswordPage() {
     try {
       const res = await api.forgotPassword(email.trim());
       setDemoOtp(res?.debugOtp || null);
+      setOtpChannels(res?.channels || null);
       setOtp('');
       setOtpResetKey((k) => k + 1);
       setStep(2);
@@ -62,6 +65,7 @@ export default function ResetPasswordPage() {
     try {
       const res = await api.forgotPassword(email.trim());
       setDemoOtp(res?.debugOtp || null);
+      setOtpChannels(res?.channels || null);
       setOtp('');
       setOtpResetKey((k) => k + 1);
     } catch (err) {
@@ -186,7 +190,7 @@ export default function ResetPasswordPage() {
               label="Recovery Code"
               buttonLabel="Auto-Fill"
               onFill={setOtp}
-              emptyHint="Enter the 6-digit recovery code sent to your email."
+              emptyHint={formatOtpChannelHint(otpChannels, 'Enter the 6-digit recovery code sent to your email.')}
             />
           </div>
 

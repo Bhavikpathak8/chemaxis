@@ -83,6 +83,7 @@ async function sendSms({ to, message, otp = null, templateId = null }) {
             },
           ],
         }),
+        signal: AbortSignal.timeout(8000),
       });
 
       const resData = await response.json();
@@ -115,6 +116,7 @@ async function sendSms({ to, message, otp = null, templateId = null }) {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: bodyParams.toString(),
+        signal: AbortSignal.timeout(8000),
       });
 
       const resData = await response.json();
@@ -142,6 +144,7 @@ async function sendSms({ to, message, otp = null, templateId = null }) {
           variables_values: otp || message,
           numbers: norm.national,
         }),
+        signal: AbortSignal.timeout(8000),
       });
 
       const resData = await response.json();

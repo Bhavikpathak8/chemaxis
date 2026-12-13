@@ -48,7 +48,9 @@ const me = asyncHandler(async (req, res) => {
 
 const sendOtp = asyncHandler(async (req, res) => {
   const identifier = req.body.identifier || req.body.email;
-  const result = await authService.sendOtp(identifier, req.body.purpose || 'EMAIL_VERIFY');
+  const result = await authService.sendOtp(identifier, req.body.purpose || 'EMAIL_VERIFY', {
+    phone: req.body.phone,
+  });
   res.json(result);
 });
 

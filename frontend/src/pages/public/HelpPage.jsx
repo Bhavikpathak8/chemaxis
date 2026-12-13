@@ -9,6 +9,8 @@ import {
   AlertTriangle,
   ChevronDown,
   CheckCircle2,
+  AlertCircle,
+  RefreshCw,
   PhoneCall,
   Mail,
   Clock,
@@ -16,6 +18,7 @@ import {
   Building2,
   Scale,
 } from 'lucide-react';
+import { api } from '../../lib/api.js';
 import Header from '../../components/public/Header.jsx';
 import Footer from '../../components/public/Footer.jsx';
 import SectionHeading from '../../components/public/SectionHeading.jsx';
@@ -130,7 +133,10 @@ export default function HelpPage() {
     message: '',
   });
   const [ticketSubmitted, setTicketSubmitted] = useState(false);
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
+  const [ticketError, setTicketError] = useState(null);
   const [ticketId, setTicketId] = useState('');
+  const [ticketEmailDelivered, setTicketEmailDelivered] = useState(false);
 
   const filteredFaqs = useMemo(() => {
     return FAQS.filter((faq) => {
@@ -143,12 +149,45 @@ export default function HelpPage() {
     });
   }, [selectedCategory, searchQuery]);
 
-  const handleTicketSubmit = (e) => {
+  const handleTicketSubmit = async (e) => {
     e.preventDefault();
-    if (!ticketForm.name || !ticketForm.email || !ticketForm.message) return;
-    const generatedId = `CT-TKT-${Math.floor(10000 + Math.random() * 90000)}`;
-    setTicketId(generatedId);
-    setTicketSubmitted(true);
+    setTicketError(null);
+
+    if (ticketForm.name.trim().length < 2) {
+      setTicketError('Please enter your full name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ticketForm.email.trim())) {
+      setTicketError('Please enter a valid work email address.');
+      return;
+    }
+    if (ticketForm.phone.trim().length < 7) {
+      setTicketError('Please enter a valid contact phone number.');
+      return;
+    }
+    if (ticketForm.message.trim().length < 5) {
+      setTicketError('Please describe your operational inquiry or order reference.');
+      return;
+    }
+
+    setTicketSubmitting(true);
+    try {
+      const res = await api.submitSupportTicket({
+        name: ticketForm.name.trim(),
+        company: ticketForm.company.trim(),
+        email: ticketForm.email.trim(),
+        phone: ticketForm.phone.trim(),
+        category: ticketForm.category,
+        message: ticketForm.message.trim(),
+      });
+      setTicketId(res.ticketId || '');
+      setTicketEmailDelivered(Boolean(res.emailDelivered));
+      setTicketSubmitted(true);
+    } catch (err) {
+      setTicketError(err.message || 'Unable to submit support ticket. Please try again.');
+    } finally {
+      setTicketSubmitting(false);
+    }
   };
 
   return (
@@ -371,13 +410,17 @@ export default function HelpPage() {
                   <span className="font-mono font-bold text-[#0b7a55]">{ticketId}</span>
                 </p>
                 <p className="mt-1 text-xs text-[#65717f]">
-                  A dedicated C-Tech trade desk officer will contact you at {ticketForm.email} shortly.
+                  {ticketEmailDelivered
+                    ? `Your operational ticket has been emailed to the ChemAxis Trade Desk. We will contact you at ${ticketForm.email} shortly.`
+                    : `Your inquiry has been logged on the Trade Desk ledger. A ChemAxis officer will contact you at ${ticketForm.email} shortly.`}
                 </p>
 
                 <div className="mt-6 flex justify-center gap-3">
                   <button
                     onClick={() => {
                       setTicketSubmitted(false);
+                      setTicketEmailDelivered(false);
+                      setTicketError(null);
                       setTicketForm({
                         name: '',
                         company: '',
@@ -401,6 +444,12 @@ export default function HelpPage() {
               </div>
             ) : (
               <form onSubmit={handleTicketSubmit} className="space-y-5">
+                {ticketError && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                    <span>{ticketError}</span>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-[#0f172a] mb-1">
@@ -494,10 +543,20 @@ export default function HelpPage() {
 
                 <button
                   type="submit"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#0b7a55] px-6 py-3 text-xs font-bold text-white shadow-xs hover:bg-[#08603f] transition-all"
+                  disabled={ticketSubmitting}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#0b7a55] px-6 py-3 text-xs font-bold text-white shadow-xs hover:bg-[#08603f] disabled:opacity-60 transition-all"
                 >
-                  <Send size={14} />
-                  <span>Submit Ticket to Trade Desk</span>
+                  {ticketSubmitting ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      <span>Sending Ticket...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send size={14} />
+                      <span>Submit Ticket to Trade Desk</span>
+                    </>
+                  )}
                 </button>
               </form>
             )}

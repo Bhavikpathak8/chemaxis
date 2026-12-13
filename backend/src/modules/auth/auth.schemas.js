@@ -86,6 +86,7 @@ const forgotPasswordSchema = z.object({
 const sendOtpSchema = z.object({
   identifier: z.string().min(1).optional(),
   email: z.string().optional(),
+  phone: z.string().optional(),
   purpose: z.string().optional(),
 });
 

@@ -183,6 +183,7 @@ function createApp() {
   app.use('/api/v1/payments', require('./modules/payments/payments.routes'));
 
   app.use('/api/v1/notifications', require('./modules/notifications/notifications.routes'));
+  app.use('/api/v1/support', require('./modules/support/support.routes'));
   app.use('/api/v1/audit-logs', require('./modules/audit-logs/audit-logs.routes'));
   app.use('/api/v1/margin-policies', require('./modules/margin-policies/margin-policies.routes'));
   app.use('/api/v1/expense-categories', require('./modules/expense-categories/expense-categories.routes'));

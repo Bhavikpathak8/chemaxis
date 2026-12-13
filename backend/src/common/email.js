@@ -1,78 +1,185 @@
 /**
- * C-Tech Trade Desk — Production Transactional Email Service
- * Supports multi-provider dispatch:
- * 1. Nodemailer SMTP (AWS SES, Postmark, Mailgun, Brevo, Gmail SMTP)
- * 2. Resend REST API (via fetch)
- * 3. SendGrid REST API (via fetch)
- * 4. Audit Log Fallback (Development & non-credentialed environments)
+ * ChemAxis Trade Desk — Production Transactional Email Service
+ * Supports multi-provider dispatch (HTTPS port 443 first for Render Free Tier compatibility):
+ * 1. Google Apps Script Mail Relay Webhook (HTTPS port 443, personal Gmail compatible)
+ * 2. Gmail REST API via OAuth2 (HTTPS port 443)
+ * 3. Resend REST API (HTTPS port 443)
+ * 4. Brevo REST API (HTTPS port 443)
+ * 5. SendGrid REST API (HTTPS port 443)
+ * 6. Nodemailer SMTP (AWS SES, Postmark, Mailgun, Brevo, Gmail SMTP)
+ * 7. Audit Log Fallback (Development & non-credentialed environments)
  */
 
 const nodemailer = require('nodemailer');
 
 let cachedTransporter = null;
+let cachedTransporterKey = '';
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getSupportInboxEmail() {
+  return (process.env.SUPPORT_EMAIL || 'bhavikpathak08@gmail.com').trim();
+}
 
 function getSmtpTransporter() {
-  if (cachedTransporter) return cachedTransporter;
+  const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+  const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD;
+  const inferredHost =
+    process.env.SMTP_HOST ||
+    (smtpUser && smtpUser.toLowerCase().endsWith('@gmail.com') ? 'smtp.gmail.com' : '');
 
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    cachedTransporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: process.env.SMTP_PORT === '465' || process.env.SMTP_SECURE === 'true',
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-      tls: {
-        rejectUnauthorized: process.env.NODE_ENV === 'production',
-      },
-    });
-  }
+  if (!inferredHost || !smtpUser || !smtpPass) return null;
+
+  const key = `${inferredHost}:${process.env.SMTP_PORT || 587}:${smtpUser}`;
+  if (cachedTransporter && cachedTransporterKey === key) return cachedTransporter;
+
+  cachedTransporterKey = key;
+  cachedTransporter = nodemailer.createTransport({
+    host: inferredHost,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: process.env.SMTP_PORT === '465' || process.env.SMTP_SECURE === 'true',
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
+    tls: {
+      rejectUnauthorized: process.env.NODE_ENV === 'production',
+    },
+  });
   return cachedTransporter;
+}
+
+async function sendViaGmailOAuth2({ fromEmail, to, replyTo, subject, html, text }) {
+  const { GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN } = process.env;
+  if (!GMAIL_CLIENT_ID || !GMAIL_CLIENT_SECRET || !GMAIL_REFRESH_TOKEN) return null;
+
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: GMAIL_CLIENT_ID,
+        client_secret: GMAIL_CLIENT_SECRET,
+        refresh_token: GMAIL_REFRESH_TOKEN,
+        grant_type: 'refresh_token',
+      }).toString(),
+      signal: AbortSignal.timeout(8000),
+    });
+    const tokenData = await tokenRes.json();
+    if (!tokenRes.ok || !tokenData.access_token) {
+      console.warn('[Gmail API Warning] Token exchange failed:', tokenData.error || tokenRes.status);
+      return null;
+    }
+
+    const senderAddr = process.env.GMAIL_USER || process.env.EMAIL_FROM || fromEmail;
+    const recipient = Array.isArray(to) ? to.join(', ') : to;
+    const headers = [
+      `From: ${senderAddr}`,
+      `To: ${recipient}`,
+      ...(replyTo ? [`Reply-To: ${replyTo}`] : []),
+      `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf8').toString('base64')}?=`,
+      'MIME-Version: 1.0',
+      'Content-Type: text/html; charset="UTF-8"',
+      '',
+      html || `<pre>${escapeHtml(text || subject)}</pre>`,
+    ];
+    const raw = Buffer.from(headers.join('\r\n'), 'utf8')
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+
+    const sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenData.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ raw }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const sendData = await sendRes.json();
+    if (sendRes.ok && sendData.id) {
+      console.log(`[Email Sent: Gmail API] To: ${recipient} | ID: ${sendData.id}`);
+      return { success: true, provider: 'gmail-api', messageId: sendData.id, configured: true };
+    }
+    console.warn('[Gmail API Warning]', JSON.stringify(sendData));
+  } catch (err) {
+    console.warn(`[Gmail API Dispatch Error] ${err.message}`);
+  }
+  return null;
 }
 
 /**
  * Send an email through configured real providers.
  */
-async function sendEmail({ to, subject, html, text }) {
+async function sendEmail({ to, replyTo = null, subject, html, text }) {
   const timestamp = new Date().toISOString();
-  const fromEmail = process.env.EMAIL_FROM || process.env.SMTP_FROM || 'ChemAxis Desk <no-reply@chemaxis.trade>';
+  const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+  const fromEmail =
+    process.env.EMAIL_FROM ||
+    process.env.SMTP_FROM ||
+    (smtpUser ? `ChemAxis Desk <${smtpUser}>` : 'ChemAxis Desk <no-reply@chemaxis.trade>');
 
-  // 1. Try Nodemailer SMTP
-  const transporter = getSmtpTransporter();
-  if (transporter) {
+  // 1. Try Google Apps Script Mail Webhook (HTTPS 443, works on Render Free Tier with personal Gmail)
+  if (process.env.GMAIL_WEBHOOK_URL) {
     try {
-      const info = await transporter.sendMail({
-        from: fromEmail,
-        to,
-        subject,
-        html,
-        text: text || subject,
+      const response = await fetch(process.env.GMAIL_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret: process.env.GMAIL_WEBHOOK_SECRET || '',
+          to: Array.isArray(to) ? to.join(',') : to,
+          replyTo: replyTo || undefined,
+          subject,
+          html,
+          text: text || subject,
+        }),
+        signal: AbortSignal.timeout(10000),
       });
-
-      console.log(`[Email Sent: SMTP] To: ${to} | ID: ${info.messageId} | Subject: ${subject}`);
-      return { success: true, provider: 'smtp', messageId: info.messageId, configured: true };
+      const resData = await response.json().catch(() => null);
+      if (response.ok && resData?.success !== false) {
+        console.log(`[Email Sent: Gmail Webhook] To: ${to} | Subject: ${subject}`);
+        return { success: true, provider: 'gmail-webhook', messageId: `gw-${Date.now()}`, configured: true };
+      }
+      console.warn(`[Gmail Webhook Warning] Status ${response.status}:`, JSON.stringify(resData));
     } catch (err) {
-      console.warn(`[SMTP Warning] Failed to send via SMTP, trying next provider or audit:`, err.message);
+      console.warn(`[Gmail Webhook Dispatch Error] Failed: ${err.message}`);
     }
   }
 
-  // 2. Try Resend REST API
+  // 2. Try Gmail REST API via OAuth2 (HTTPS port 443)
+  const gmailRes = await sendViaGmailOAuth2({ fromEmail, to, replyTo, subject, html, text });
+  if (gmailRes) return gmailRes;
+
+  // 3. Try Resend REST API (HTTPS port 443)
   if (process.env.RESEND_API_KEY) {
     try {
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: process.env.RESEND_FROM || fromEmail,
+          from: process.env.RESEND_FROM || process.env.EMAIL_FROM || 'ChemAxis Desk <onboarding@resend.dev>',
           to: Array.isArray(to) ? to : [to],
+          ...(replyTo ? { reply_to: replyTo } : {}),
           subject,
           html,
           text: text || subject,
         }),
+        signal: AbortSignal.timeout(8000),
       });
 
       const resData = await response.json();
@@ -86,24 +193,59 @@ async function sendEmail({ to, subject, html, text }) {
     }
   }
 
-  // 3. Try SendGrid REST API
+  // 4. Try Brevo REST API (HTTPS port 443)
+  if (process.env.BREVO_API_KEY) {
+    try {
+      const senderEmail = process.env.BREVO_FROM || process.env.EMAIL_FROM || smtpUser || 'no-reply@chemaxis.trade';
+      const recipients = (Array.isArray(to) ? to : [to]).map((e) => ({ email: e }));
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': process.env.BREVO_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: 'ChemAxis Desk', email: senderEmail },
+          to: recipients,
+          ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+          subject,
+          htmlContent: html,
+          textContent: text || subject,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      const resData = await response.json().catch(() => ({}));
+      if (response.ok && resData.messageId) {
+        console.log(`[Email Sent: Brevo] To: ${to} | ID: ${resData.messageId}`);
+        return { success: true, provider: 'brevo', messageId: resData.messageId, configured: true };
+      }
+      console.warn(`[Brevo Response Warning] ${JSON.stringify(resData)}`);
+    } catch (err) {
+      console.warn(`[Brevo Dispatch Error] Failed: ${err.message}`);
+    }
+  }
+
+  // 5. Try SendGrid REST API (HTTPS port 443)
   if (process.env.SENDGRID_API_KEY) {
     try {
       const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${process.env.SENDGRID_API_KEY}`,
+          Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          personalizations: [{ to: [{ email: to }] }],
+          personalizations: [{ to: (Array.isArray(to) ? to : [to]).map((e) => ({ email: e })) }],
           from: { email: process.env.SENDGRID_FROM || 'security@chemaxis.trade', name: 'ChemAxis Desk' },
+          ...(replyTo ? { reply_to: { email: replyTo } } : {}),
           subject,
           content: [
             { type: 'text/html', value: html },
             { type: 'text/plain', value: text || subject },
           ],
         }),
+        signal: AbortSignal.timeout(8000),
       });
 
       if (response.ok || response.status === 202) {
@@ -117,14 +259,34 @@ async function sendEmail({ to, subject, html, text }) {
     }
   }
 
-  // 4. Fallback Audit Log (Development / non-credentialed environment)
+  // 6. Try Nodemailer SMTP (Local dev / paid Render / VPS where ports 465/587 are open)
+  const transporter = getSmtpTransporter();
+  if (transporter) {
+    try {
+      const info = await transporter.sendMail({
+        from: fromEmail,
+        to,
+        ...(replyTo ? { replyTo } : {}),
+        subject,
+        html,
+        text: text || subject,
+      });
+
+      console.log(`[Email Sent: SMTP] To: ${to} | ID: ${info.messageId} | Subject: ${subject}`);
+      return { success: true, provider: 'smtp', messageId: info.messageId, configured: true };
+    } catch (err) {
+      console.warn(`[SMTP Warning] Failed to send via SMTP, falling back to audit log:`, err.message);
+    }
+  }
+
+  // 7. Fallback Audit Log (Development / non-credentialed environment)
   console.log(`
 =============================================================
 [TRANSACTIONAL EMAIL NOTIFICATION]
 Time:     ${timestamp}
 To:       ${to}
 Subject:  ${subject}
-Provider: Local Audit Fallback (Set SMTP_HOST, RESEND_API_KEY or SENDGRID_API_KEY for live delivery)
+Provider: Local Audit Fallback (Configure HTTPS email provider or SMTP for live delivery)
 -------------------------------------------------------------
 ${text || html?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
 =============================================================
@@ -135,7 +297,7 @@ ${text || html?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
     provider: 'audit-log',
     messageId: `local-${Date.now()}`,
     configured: false,
-    note: 'Live email delivery requires SMTP_HOST, RESEND_API_KEY or SENDGRID_API_KEY environment variables.',
+    note: 'Live email delivery requires RESEND_API_KEY, BREVO_API_KEY, GMAIL_WEBHOOK_URL, Gmail OAuth2, or SMTP credentials.',
   };
 }
 
@@ -333,7 +495,91 @@ async function sendPasswordResetSuccessEmail(email) {
   return sendSecurityAlertEmail(email, 'PASSWORD_CHANGED', {});
 }
 
+/**
+ * 7. Help Desk Operational Inquiry / Support Ticket Email
+ */
+async function sendSupportTicketEmail({
+  ticketId,
+  name,
+  company = '',
+  email,
+  phone,
+  category,
+  message,
+  createdAt = new Date(),
+}) {
+  const recipient = getSupportInboxEmail();
+  const formattedTime = new Date(createdAt).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  const safeName = escapeHtml(name);
+  const safeCompany = escapeHtml(company || 'Not provided');
+  const safeEmail = escapeHtml(email);
+  const safePhone = escapeHtml(phone);
+  const safeCategory = escapeHtml(category);
+  const safeMessage = escapeHtml(message).replace(/\n/g, '<br/>');
+
+  return sendEmail({
+    to: recipient,
+    replyTo: email,
+    subject: `[ChemAxis Help Desk ${ticketId}] ${category} — ${name}`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8e5; border-radius: 12px; overflow: hidden;">
+        <div style="padding: 20px 28px; background: linear-gradient(135deg, #0b7a55 0%, #064e3b 100%); color: #ffffff;">
+          <div style="font-size: 18px; font-weight: 700;">ChemAxis Help Desk — New Support Ticket</div>
+          <div style="font-size: 12px; color: #a7f3d0; margin-top: 4px;">Reference ID: <strong>${escapeHtml(ticketId)}</strong> · Received ${escapeHtml(formattedTime)} IST</div>
+        </div>
+        <div style="padding: 24px 28px;">
+          <table width="100%" cellpadding="8" cellspacing="0" style="border-collapse: collapse; font-size: 14px;">
+            <tr style="border-bottom: 1px solid #edf2ef;">
+              <td width="38%" style="font-weight: 700; color: #4a5666;">Full Name</td>
+              <td style="color: #0f172a;">${safeName}</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #edf2ef;">
+              <td style="font-weight: 700; color: #4a5666;">Company / Plant Name</td>
+              <td style="color: #0f172a;">${safeCompany}</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #edf2ef;">
+              <td style="font-weight: 700; color: #4a5666;">Work Email</td>
+              <td><a href="mailto:${safeEmail}" style="color: #0b7a55; font-weight: 600;">${safeEmail}</a></td>
+            </tr>
+            <tr style="border-bottom: 1px solid #edf2ef;">
+              <td style="font-weight: 700; color: #4a5666;">Contact Phone</td>
+              <td style="color: #0f172a; font-family: monospace;">${safePhone}</td>
+            </tr>
+            <tr style="border-bottom: 1px solid #edf2ef;">
+              <td style="font-weight: 700; color: #4a5666;">Inquiry Category</td>
+              <td style="color: #0b7a55; font-weight: 700;">${safeCategory}</td>
+            </tr>
+          </table>
+          <div style="margin-top: 20px; padding: 16px; background: #f8faf9; border: 1px solid #e2e8e5; border-radius: 8px;">
+            <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #4a5666; margin-bottom: 8px;">Message / Order Reference</div>
+            <div style="font-size: 14px; color: #0f172a; line-height: 1.6;">${safeMessage}</div>
+          </div>
+          <p style="font-size: 12px; color: #64748b; margin-top: 20px;">Tip: Click Reply in Gmail to respond directly to ${safeEmail}.</p>
+        </div>
+      </div>
+    `,
+    text: [
+      `ChemAxis Help Desk — New Support Ticket (${ticketId})`,
+      `Received: ${formattedTime} IST`,
+      `Full Name: ${name}`,
+      `Company / Plant Name: ${company || 'Not provided'}`,
+      `Work Email: ${email}`,
+      `Contact Phone: ${phone}`,
+      `Inquiry Category: ${category}`,
+      '',
+      'Message / Order Reference:',
+      message,
+    ].join('\n'),
+  });
+}
+
 module.exports = {
+  getSupportInboxEmail,
   sendEmail,
   sendOtpEmail,
   sendWelcomeEmail,
@@ -341,4 +587,5 @@ module.exports = {
   sendSecurityAlertEmail,
   sendOrderNotificationEmail,
   sendPasswordResetSuccessEmail,
+  sendSupportTicketEmail,
 };
