@@ -179,7 +179,12 @@ async function findForOrderAsBuyer(userId, poId) {
   if (poRows.length === 0) throw new NotFoundError('Purchase order not found');
   if (poRows[0].buyer_id !== buyerRows[0].id) throw new ForbiddenError('You do not own this order');
 
-  return buyerView(await findForOrder(poId));
+  try {
+    return buyerView(await findForOrder(poId));
+  } catch (err) {
+    if (err instanceof NotFoundError) return null;
+    throw err;
+  }
 }
 
 async function findAllForBuyer(userId) {

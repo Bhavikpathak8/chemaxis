@@ -1,14 +1,18 @@
+import { useState } from 'react';
+import { CreditCard } from 'lucide-react';
 import { useFetch } from '../../lib/useFetch.js';
 import { date, inr } from '../../lib/format.js';
 import { DataTable } from '../../ui/DataTable.jsx';
-import { Empty, FigureStrip, PageHeader, StatusMark } from '../../ui/bits.jsx';
+import { Button, Empty, FigureStrip, PageHeader, StatusMark } from '../../ui/bits.jsx';
 import { DocLink } from '../../ui/domain.jsx';
+import { RazorpayCheckoutModal } from '../../components/payments/RazorpayCheckoutModal.jsx';
 
 export const invoiceState = (i) => (Number(i.outstanding) <= 0.005 ? 'PAID' : new Date(i.due_date) < new Date() ? 'OVERDUE' : 'PENDING');
 export const invoiceLabel = { PAID: 'Paid', OVERDUE: 'Overdue', PENDING: 'Awaiting payment' };
 
 export default function Invoices() {
   const list = useFetch('/invoices/mine');
+  const [payTarget, setPayTarget] = useState(null);
   const rows = list.data ?? [];
   const billed = rows.reduce((s, r) => s + Number(r.total_amount), 0);
   const due = rows.reduce((s, r) => s + Number(r.outstanding), 0);
@@ -22,11 +26,25 @@ export default function Invoices() {
     { key: 'out', label: 'Outstanding', align: 'right', value: (r) => Number(r.outstanding), render: (r) => <span className="fig">{inr(r.outstanding)}</span> },
     { key: 'state', label: 'Status', value: (r) => invoiceLabel[invoiceState(r)], render: (r) => <StatusMark status={invoiceState(r)} label={invoiceLabel[invoiceState(r)]} /> },
     { key: 'pdf', label: '', sortable: false, csv: false, render: (r) => <DocLink url={r.pdf_url}>PDF</DocLink> },
+    {
+      key: 'pay',
+      label: 'Payment',
+      sortable: false,
+      csv: false,
+      render: (r) =>
+        Number(r.outstanding) > 0.005 ? (
+          <Button size="sm" variant="primary" icon={CreditCard} onClick={() => setPayTarget(r)}>
+            Pay Now
+          </Button>
+        ) : (
+          <span className="text-[12.5px] font-medium text-brand">Settled</span>
+        ),
+    },
   ];
 
   return (
     <>
-      <PageHeader title="Invoices" subtitle="GST invoices for your orders. Payments are recorded by C-Tech when they reach the bank." />
+      <PageHeader title="Invoices" subtitle="GST invoices for your orders. Pay online via Razorpay Test or inspect verified ChemAxis settlements." />
       <FigureStrip items={[
         { label: 'Invoices', value: rows.length }, { label: 'Total billed', value: inr(billed) },
         { label: 'Outstanding', value: inr(due), tone: due > 0 ? 'wait' : undefined },
@@ -36,6 +54,12 @@ export default function Invoices() {
         defaultSort={{ key: 'issued', dir: 'desc' }} searchPlaceholder="Search invoices"
         filters={[{ label: 'Status', options: Object.entries(invoiceLabel).map(([value, label]) => ({ value, label })), test: (r, val) => invoiceState(r) === val }]}
         empty={<Empty title="No invoices yet" hint="An invoice is issued for each order. You'll find it here and in the order's details." />}
+      />
+      <RazorpayCheckoutModal
+        open={!!payTarget}
+        invoice={payTarget}
+        onClose={() => setPayTarget(null)}
+        onSuccess={() => list.refresh()}
       />
     </>
   );

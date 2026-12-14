@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CreditCard } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import { useAction, useFetch } from '../../lib/useFetch.js';
@@ -8,9 +9,11 @@ import { SlidePanel } from '../../ui/SlidePanel.jsx';
 import { useConfirm } from '../../ui/Confirm.jsx';
 import { Button, Empty, Facts, PageHeader, Panel, Skeleton, StatusMark } from '../../ui/bits.jsx';
 import { DocLink, ItemsTable, PathLink, ShipmentRail } from '../../ui/domain.jsx';
+import { RazorpayCheckoutModal } from '../../components/payments/RazorpayCheckoutModal.jsx';
 
 export function OrderDetail({ id, onChanged, onClose }) {
   const confirm = useConfirm();
+  const [paying, setPaying] = useState(false);
   const po = useFetch(`/purchase-orders/mine/${id}`);
   const ship = useFetch(`/transportation/mine/order/${id}`);
   const inv = useFetch(`/invoices/mine/order/${id}`);
@@ -33,7 +36,7 @@ export function OrderDetail({ id, onChanged, onClose }) {
       </tbody></table>
 
       <Panel title="Shipment">
-        {ship.data ? <ShipmentRail shipment={ship.data} /> : <p className="text-[13.5px] text-ink-2">{ship.loading ? 'Checking…' : o.status === 'PENDING' ? 'C-Tech has not confirmed this order yet.' : o.status === 'CANCELLED' ? 'This order was cancelled.' : 'Transport has not been arranged yet. You will be notified when the shipment starts.'}</p>}
+        {ship.data ? <ShipmentRail shipment={ship.data} /> : <p className="text-[13.5px] text-ink-2">{ship.loading ? 'Checking…' : o.status === 'PENDING' ? 'ChemAxis has not confirmed this order yet.' : o.status === 'CANCELLED' ? 'This order was cancelled.' : 'Transport has not been arranged yet. You will be notified when the shipment starts.'}</p>}
       </Panel>
 
       {o.status !== 'CANCELLED' ? (
@@ -48,10 +51,33 @@ export function OrderDetail({ id, onChanged, onClose }) {
       <Panel title="Invoice">
         {inv.data ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><p className="fig text-[15px]">{inv.data.invoice_number}</p><p className="text-[13px] text-ink-2">{inr(inv.data.total_amount)} incl. GST · due {date(inv.data.due_date)}</p></div>
-            <DocLink url={inv.data.pdf_url}>Download GST invoice</DocLink>
+            <div>
+              <p className="fig text-[15px]">{inv.data.invoice_number}</p>
+              <p className="text-[13px] text-ink-2">
+                {inr(inv.data.total_amount)} incl. GST · due {date(inv.data.due_date)} ·{' '}
+                {Number(inv.data.outstanding ?? inv.data.total_amount) > 0.005 ? (
+                  <span className="font-semibold text-amber">Balance {inr(inv.data.outstanding ?? inv.data.total_amount)}</span>
+                ) : (
+                  <span className="font-semibold text-brand">Paid in full</span>
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <DocLink url={inv.data.pdf_url}>Download GST invoice</DocLink>
+              {Number(inv.data.outstanding ?? inv.data.total_amount) > 0.005 ? (
+                <Button size="sm" variant="primary" icon={CreditCard} onClick={() => setPaying(true)}>
+                  Pay with Razorpay
+                </Button>
+              ) : null}
+            </div>
           </div>
-        ) : <p className="text-[13.5px] text-ink-2">{inv.loading ? 'Checking…' : 'The invoice is issued by C-Tech once your order is on its way or delivered.'}</p>}
+        ) : <p className="text-[13.5px] text-ink-2">{inv.loading ? 'Checking…' : 'The invoice is issued by ChemAxis once your order is on its way or delivered.'}</p>}
+        <RazorpayCheckoutModal
+          open={paying}
+          invoice={inv.data ? { ...inv.data, po_number: o.po_number } : null}
+          onClose={() => setPaying(false)}
+          onSuccess={() => { inv.refresh(); onChanged(); }}
+        />
       </Panel>
 
       {o.status === 'PENDING' ? (
